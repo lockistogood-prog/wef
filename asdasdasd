@@ -1,28 +1,41 @@
 
--- LUNYX OPT-IN TRAINING AIM ASSIST
-
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
+local event = ReplicatedStorage:WaitForChild("TrainingAimOptIn")
 
-local Aim = {
-    Enabled = false,
-    Smoothness = 50,
-    Range = 300,
-    Key = Enum.KeyCode.Q
-}
+local enabled = false
+local smoothness = 50
+local range = 300
 
-local function getTarget()
-    local bestTarget = nil
-    local bestDistance = math.huge
+local function toggle()
+    enabled = not enabled
+    print("Training aim assist:", enabled and "ON" or "OFF")
+end
+
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+
+    if input.KeyCode == Enum.KeyCode.Q then
+        toggle()
+    end
+end)
+
+local function findAuthorizedVisiblePlayer()
+    if player:GetAttribute("AimAssistAllowed") ~= true then
+        return nil
+    end
+
+    local bestRoot
+    local bestScreenDistance = math.huge
 
     for _, other in ipairs(Players:GetPlayers()) do
         if other ~= player
-            and other:GetAttribute("AimAssistAllowed") == true
-            and player:GetAttribute("AimAssistAllowed") == true then
+            and other:GetAttribute("AimAssistAllowed") == true then
 
             local character = other.Character
             local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -30,35 +43,17 @@ local function getTarget()
 
             if root and hum and hum.Health > 0 then
                 local distance = (root.Position - camera.CFrame.Position).Magnitude
-                local screenPos, onScreen = camera:WorldToViewportPoint(root.Position)
 
-                if onScreen and screenPos.Z > 0 and distance <= Aim.Range then
-                    local rayParams = RaycastParams.new()
-                    rayParams.FilterType = Enum.RaycastFilterType.Exclude
-                    rayParams.FilterDescendantsInstances = {
-                        player.Character
-                    }
+                if distance <= range then
+                    local point, visible = camera:WorldToViewportPoint(root.Position)
 
-                    local direction = root.Position - camera.CFrame.Position
-                    local result = workspace:Raycast(
-                        camera.CFrame.Position,
-                        direction,
-                        rayParams
-                    )
+                    if visible and point.Z > 0 then
+                        local center = camera.ViewportSize / 2
+                        local offset = (Vector2.new(point.X, point.Y) - center).Magnitude
 
-                    if result and result.Instance:IsDescendantOf(character) then
-                        local center = Vector2.new(
-                            camera.ViewportSize.X / 2,
-                            camera.ViewportSize.Y / 2
-                        )
-
-                        local screenDistance = (
-                            Vector2.new(screenPos.X, screenPos.Y) - center
-                        ).Magnitude
-
-                        if screenDistance < bestDistance then
-                            bestDistance = screenDistance
-                            bestTarget = root
+                        if offset < bestScreenDistance then
+                            bestScreenDistance = offset
+                            bestRoot = root
                         end
                     end
                 end
@@ -66,39 +61,22 @@ local function getTarget()
         end
     end
 
-    return bestTarget
+    return bestRoot
 end
 
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-
-    if input.KeyCode == Aim.Key then
-        Aim.Enabled = not Aim.Enabled
-        print("Aim assist:", Aim.Enabled and "ON" or "OFF")
-    end
-end)
-
 RunService.RenderStepped:Connect(function()
-    if not Aim.Enabled then return end
+    if not enabled then return end
 
-    if player:GetAttribute("AimAssistAllowed") ~= true then
-        Aim.Enabled = false
-        return
-    end
-
-    local target = getTarget()
+    local target = findAuthorizedVisiblePlayer()
     if not target then return end
 
     local current = camera.CFrame
-    local desired = CFrame.lookAt(
-        current.Position,
-        target.Position
-    )
+    local desired = CFrame.lookAt(current.Position, target.Position)
 
-    local alpha = 1 - (Aim.Smoothness / 100)
-    alpha = math.clamp(alpha, 0.01, 1)
-
+    local alpha = math.clamp((101 - smoothness) / 100, 0.01, 1)
     camera.CFrame = current:Lerp(desired, alpha)
 end)
 
-print("LUNYX OPT-IN AIM ASSIST READY")
+-- Your server-side training arena must authorize players
+-- through a trusted server-controlled join process.
+print("LUNYX AIM ASSIST CLIENT LOADED")
