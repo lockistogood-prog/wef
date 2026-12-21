@@ -1,0 +1,58 @@
+
+-- CRIMSON COMBAT V6 SERVER
+-- Server-authorized player training opt-in
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local folder = ReplicatedStorage:FindFirstChild("CrimsonCombat")
+if not folder then
+    folder = Instance.new("Folder")
+    folder.Name = "CrimsonCombat"
+    folder.Parent = ReplicatedStorage
+end
+
+local remote = folder:FindFirstChild("TrainingRemote")
+if not remote then
+    remote = Instance.new("RemoteEvent")
+    remote.Name = "TrainingRemote"
+    remote.Parent = folder
+end
+
+local lastRequest = {}
+
+local function setupPlayer(player)
+    player:SetAttribute("CrimsonTrainingOptIn", false)
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player:GetAttribute("CrimsonTrainingOptIn") == nil then
+        setupPlayer(player)
+    end
+end
+
+remote.OnServerEvent:Connect(function(player, action, value)
+    if action ~= "SetTraining" then
+        return
+    end
+
+    if typeof(value) ~= "boolean" then
+        return
+    end
+
+    local now = os.clock()
+    if lastRequest[player] and now - lastRequest[player] < 0.3 then
+        return
+    end
+
+    lastRequest[player] = now
+    player:SetAttribute("CrimsonTrainingOptIn", value)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    lastRequest[player] = nil
+end)
+
+print("[CRIMSON V6] Training server ready")
