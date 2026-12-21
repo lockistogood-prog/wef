@@ -1,49 +1,71 @@
--- DriveScript (put inside the VehicleSeat)
-local seat = script.Parent
+-- InvisibleCarScript (put inside the VehicleSeat, or the car's main Part)
+local car = script.Parent -- this should be your car model's main part, or the VehicleSeat itself
 
--- Roblox doesn't use real-world mph natively, so we convert:
--- 1 stud ≈ 0.28 meters, and games commonly treat ~22 studs/sec as a rough "driving" baseline.
--- 300 mph ≈ 134 m/s ≈ 479 studs/sec. We'll use that as MaxSpeed.
-local TOP_SPEED = 479 -- studs/sec, roughly 300 mph
-local TORQUE = 15000   -- how quickly it accelerates
+local TOP_SPEED = 479 -- studs/sec ≈ 300 mph
+local TORQUE = 15000
+local TURN_SPEED = 10
 
-seat.MaxSpeed = TOP_SPEED
-seat.Torque = TORQUE
-seat.TurnSpeed = 10
-
--- Optional: simple speed readout for whoever is driving
-seat:GetPropertyChangedSignal("Occupant"):Connect(function()
-	local occupant = seat.Occupant
-	if occupant then
-		local player = game.Players:GetPlayerFromCharacter(occupant.Parent)
-		if player then
-			local gui = Instance.new("ScreenGui")
-			gui.Name = "SpeedDisplay"
-			gui.ResetOnSpawn = false
-
-			local label = Instance.new("TextLabel")
-			label.Size = UDim2.new(0, 200, 0, 50)
-			label.Position = UDim2.new(0, 20, 0, 20)
-			label.BackgroundTransparency = 0.4
-			label.BackgroundColor3 = Color3.new(0, 0, 0)
-			label.TextColor3 = Color3.new(1, 1, 1)
-			label.Font = Enum.Font.SourceSansBold
-			label.TextScaled = true
-			label.Parent = gui
-
-			gui.Parent = player:WaitForChild("PlayerGui")
-
-			local conn
-			conn = game:GetService("RunService").Heartbeat:Connect(function()
-				if seat.Occupant ~= occupant then
-					gui:Destroy()
-					conn:Disconnect()
-					return
-				end
-				local speedStuds = seat.AssemblyLinearVelocity.Magnitude
-				local speedMph = math.floor((speedStuds / 479) * 300)
-				label.Text = speedMph .. " mph"
-			end)
+-- Make every part of the car invisible
+local function makeInvisible(model)
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Transparency = 1
+			-- keep CanCollide true if you still want physical collisions with the ground/objects
+			-- set to false here if you want it to pass through things too
+		elseif part:IsA("Decal") or part:IsA("Texture") then
+			part.Transparency = 1
 		end
 	end
-end)
+end
+
+-- If script.Parent is the VehicleSeat and the car is a model, grab the model:
+local carModel = car:IsA("Model") and car or car.Parent
+
+makeInvisible(carModel)
+
+-- Set up the VehicleSeat (find it if it's not script.Parent itself)
+local seat = car:IsA("VehicleSeat") and car or carModel:FindFirstChildWhichIsA("VehicleSeat", true)
+
+if seat then
+	seat.MaxSpeed = TOP_SPEED
+	seat.Torque = TORQUE
+	seat.TurnSpeed = TURN_SPEED
+	seat.Transparency = 1 -- hide the seat too
+
+	-- Optional speed readout, visible only to the driver
+	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		local occupant = seat.Occupant
+		if occupant then
+			local player = game.Players:GetPlayerFromCharacter(occupant.Parent)
+			if player then
+				local gui = Instance.new("ScreenGui")
+				gui.Name = "SpeedDisplay"
+				gui.ResetOnSpawn = false
+
+				local label = Instance.new("TextLabel")
+				label.Size = UDim2.new(0, 200, 0, 50)
+				label.Position = UDim2.new(0, 20, 0, 20)
+				label.BackgroundTransparency = 0.4
+				label.BackgroundColor3 = Color3.new(0, 0, 0)
+				label.TextColor3 = Color3.new(1, 1, 1)
+				label.Font = Enum.Font.SourceSansBold
+				label.TextScaled = true
+				label.Parent = gui
+
+				gui.Parent = player:WaitForChild("PlayerGui")
+
+				local conn
+				conn = game:GetService("RunService").Heartbeat:Connect(function()
+					if seat.Occupant ~= occupant then
+						gui:Destroy()
+						conn:Disconnect()
+						return
+					end
+					local speedStuds = seat.AssemblyLinearVelocity.Magnitude
+					local speedMph = math.floor((speedStuds / 479) * 300)
+					label.Text = speedMph .. " mph"
+				end)
+			end
+		end
+	end)
+end
