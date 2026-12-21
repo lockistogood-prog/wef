@@ -1,0 +1,554 @@
+-- CART3R.JAILBREAK :: kezz v10 — FOV + Petal Rain + Speed + Pink Sky
+-- LocalScript in StarterPlayerScripts, or run via executor. RightShift = toggle GUI.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local CONFIG = {
+    FOV_MIN = 70, FOV_MAX = 300, FOV_DEFAULT = 70,
+    PETAL_SPEED_MIN = 0.2, PETAL_SPEED_MAX = 3.0, PETAL_SPEED_DEFAULT = 1.0,
+    WALKSPEED_MIN = 18, WALKSPEED_MAX = 100, WALKSPEED_DEFAULT = 18,
+}
+
+local State = {
+    fov = CONFIG.FOV_DEFAULT,
+    petalSpeed = CONFIG.PETAL_SPEED_DEFAULT,
+    petalsEnabled = true,
+    walkSpeed = CONFIG.WALKSPEED_DEFAULT,
+    speedEnabled = false,
+    pinkSky = false,
+    enabled = true,
+}
+
+local Theme = {
+    bg = Color3.fromRGB(26, 14, 20),
+    panel = Color3.fromRGB(40, 22, 30),
+    panelLight = Color3.fromRGB(62, 34, 46),
+    accent = Color3.fromRGB(255, 150, 190),
+    accentDark = Color3.fromRGB(200, 90, 140),
+    text = Color3.fromRGB(255, 238, 244),
+    textDim = Color3.fromRGB(190, 150, 165),
+    track = Color3.fromRGB(72, 42, 56),
+    fill = Color3.fromRGB(255, 130, 180),
+    petal = Color3.fromRGB(255, 185, 215),
+    petalLight = Color3.fromRGB(255, 210, 230),
+    petalDeep = Color3.fromRGB(255, 140, 185),
+}
+
+-- ============ PINK SKY ============
+local SkyOriginal = {
+    Ambient = Lighting.Ambient, OutdoorAmbient = Lighting.OutdoorAmbient,
+    Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime,
+    FogColor = Lighting.FogColor, FogEnd = Lighting.FogEnd, FogStart = Lighting.FogStart,
+    ColorShift_Top = Lighting.ColorShift_Top, ColorShift_Bottom = Lighting.ColorShift_Bottom,
+    EnvironmentDiffuse = Lighting.EnvironmentDiffuseScale,
+    EnvironmentSpecular = Lighting.EnvironmentSpecularScale,
+}
+local pinkAtmosphere = nil
+
+local function applyPinkSky()
+    Lighting.Ambient = Color3.fromRGB(255, 205, 225)
+    Lighting.OutdoorAmbient = Color3.fromRGB(255, 185, 215)
+    Lighting.Brightness = 3.5
+    Lighting.ClockTime = 14.5
+    Lighting.FogColor = Color3.fromRGB(255, 200, 225)
+    Lighting.FogStart = 800
+    Lighting.FogEnd = 100000
+    Lighting.ColorShift_Top = Color3.fromRGB(255, 195, 220)
+    Lighting.ColorShift_Bottom = Color3.fromRGB(255, 165, 205)
+    Lighting.EnvironmentDiffuseScale = 0.9
+    Lighting.EnvironmentSpecularScale = 0.7
+    pinkAtmosphere = Instance.new("Atmosphere")
+    pinkAtmosphere.Name = "kezz_Atmosphere"
+    pinkAtmosphere.Density = 0.05
+    pinkAtmosphere.Offset = 0.1
+    pinkAtmosphere.Color = Color3.fromRGB(255, 205, 228)
+    pinkAtmosphere.Decay = Color3.fromRGB(255, 180, 210)
+    pinkAtmosphere.Glare = 0.15
+    pinkAtmosphere.Haze = 0.1
+    pinkAtmosphere.Parent = Lighting
+    if not Lighting:FindFirstChild("kezz_PinkTint") then
+        local cc = Instance.new("ColorCorrectionEffect")
+        cc.Name = "kezz_PinkTint"
+        cc.TintColor = Color3.fromRGB(255, 210, 230)
+        cc.Saturation = 0.1
+        cc.Contrast = 0.08
+        cc.Brightness = 0.02
+        cc.Parent = Lighting
+    end
+end
+
+local function restoreSky()
+    Lighting.Ambient = SkyOriginal.Ambient
+    Lighting.OutdoorAmbient = SkyOriginal.OutdoorAmbient
+    Lighting.Brightness = SkyOriginal.Brightness
+    Lighting.ClockTime = SkyOriginal.ClockTime
+    Lighting.FogColor = SkyOriginal.FogColor
+    Lighting.FogEnd = SkyOriginal.FogEnd
+    Lighting.FogStart = SkyOriginal.FogStart
+    Lighting.ColorShift_Top = SkyOriginal.ColorShift_Top
+    Lighting.ColorShift_Bottom = SkyOriginal.ColorShift_Bottom
+    Lighting.EnvironmentDiffuseScale = SkyOriginal.EnvironmentDiffuse
+    Lighting.EnvironmentSpecularScale = SkyOriginal.EnvironmentSpecular
+    if pinkAtmosphere then pinkAtmosphere:Destroy(); pinkAtmosphere = nil end
+    local cc = Lighting:FindFirstChild("kezz_PinkTint")
+    if cc then cc:Destroy() end
+end
+
+-- ============ GUI ============
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "kezz"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Fullscreen petal layer (ZIndex 0 = behind panel)
+local petalLayer = Instance.new("Frame")
+petalLayer.Name = "PetalRain"
+petalLayer.Size = UDim2.new(1, 0, 1, 0)
+petalLayer.BackgroundTransparency = 1
+petalLayer.ClipsDescendants = true
+petalLayer.ZIndex = 0
+petalLayer.Parent = screenGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 360, 0, 560)
+main.Position = UDim2.new(0.5, -180, 0.5, -280)
+main.BackgroundColor3 = Theme.bg
+main.BackgroundTransparency = 0.04
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = false
+main.Draggable = false
+main.ZIndex = 2
+main.Parent = screenGui
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 20)
+mainCorner.Parent = main
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Theme.accent
+mainStroke.Thickness = 1.5
+mainStroke.Transparency = 0.2
+mainStroke.Parent = main
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 64)
+header.BackgroundColor3 = Theme.panel
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 3
+header.Parent = main
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 20)
+headerCorner.Parent = header
+local headerFix = Instance.new("Frame")
+headerFix.Size = UDim2.new(1, 0, 0, 20)
+headerFix.Position = UDim2.new(0, 0, 1, -20)
+headerFix.BackgroundColor3 = Theme.panel
+headerFix.BorderSizePixel = 0
+headerFix.ZIndex = 3
+headerFix.Parent = header
+
+local sakura = Instance.new("TextLabel")
+sakura.Size = UDim2.new(0, 34, 0, 34)
+sakura.Position = UDim2.new(0, 14, 0, 15)
+sakura.BackgroundColor3 = Theme.accentDark
+sakura.Text = "✿"
+sakura.TextColor3 = Theme.text
+sakura.Font = Enum.Font.GothamBold
+sakura.TextSize = 20
+sakura.ZIndex = 4
+sakura.Parent = header
+local sakuraCorner = Instance.new("UICorner")
+sakuraCorner.CornerRadius = UDim.new(0, 12)
+sakuraCorner.Parent = sakura
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -140, 0, 22)
+title.Position = UDim2.new(0, 58, 0, 14)
+title.BackgroundTransparency = 1
+title.Text = "kezz"
+title.TextColor3 = Theme.accent
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.ZIndex = 4
+title.Parent = header
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(1, -140, 0, 16)
+subtitle.Position = UDim2.new(0, 58, 0, 36)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "fov · petals · speed · pink sky"
+subtitle.TextColor3 = Theme.textDim
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = 10
+subtitle.ZIndex = 4
+subtitle.Parent = header
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 30, 0, 30)
+minBtn.Position = UDim2.new(1, -74, 0, 17)
+minBtn.BackgroundColor3 = Theme.panelLight
+minBtn.Text = "—"
+minBtn.TextColor3 = Theme.text
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.AutoButtonColor = false
+minBtn.ZIndex = 4
+minBtn.Parent = header
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 10)
+minCorner.Parent = minBtn
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -40, 0, 17)
+closeBtn.BackgroundColor3 = Theme.panelLight
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Theme.text
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 4
+closeBtn.Parent = header
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 10)
+closeCorner.Parent = closeBtn
+
+local content = Instance.new("ScrollingFrame")
+content.Size = UDim2.new(1, -36, 1, -80)
+content.Position = UDim2.new(0, 18, 0, 74)
+content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 4
+content.ScrollBarImageColor3 = Theme.accentDark
+content.CanvasSize = UDim2.new(0, 0, 0, 0)
+content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+content.ZIndex = 3
+content.Parent = main
+local contentLayout = Instance.new("UIListLayout")
+contentLayout.Padding = UDim.new(0, 14)
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.Parent = content
+
+-- ============ DRAG (header only) ============
+local dragging = false
+local dragStart, startPos
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+    end
+end)
+header.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- ============ SLIDER ============
+local function createSlider(parent, order, labelText, minVal, maxVal, defVal, suffix, onChange, decimals)
+    decimals = decimals or 0
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, -8, 0, 64)
+    container.BackgroundTransparency = 1
+    container.LayoutOrder = order
+    container.Parent = parent
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.65, 0, 0, 18)
+    label.Position = UDim2.new(0, 2, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Theme.text
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = 13
+    label.Parent = container
+
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Size = UDim2.new(0.35, -2, 0, 18)
+    valueLabel.Position = UDim2.new(0.65, 0, 0, 0)
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.Text = string.format("%." .. decimals .. "f", defVal) .. (suffix or "")
+    valueLabel.TextColor3 = Theme.accent
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.Font = Enum.Font.GothamBold
+    valueLabel.TextSize = 13
+    valueLabel.Parent = container
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, 0, 0, 12)
+    track.Position = UDim2.new(0, 0, 0, 34)
+    track.BackgroundColor3 = Theme.track
+    track.BorderSizePixel = 0
+    track.Active = true
+    track.Parent = container
+    local tc = Instance.new("UICorner")
+    tc.CornerRadius = UDim.new(1, 0)
+    tc.Parent = track
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = Theme.fill
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    local fc = Instance.new("UICorner")
+    fc.CornerRadius = UDim.new(1, 0)
+    fc.Parent = fill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 20, 0, 20)
+    knob.Position = UDim2.new(0, -10, 0.5, -10)
+    knob.BackgroundColor3 = Theme.accent
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 2
+    knob.Parent = track
+    local kc = Instance.new("UICorner")
+    kc.CornerRadius = UDim.new(1, 0)
+    kc.Parent = knob
+    local ks = Instance.new("UIStroke")
+    ks.Color = Theme.text
+    ks.Thickness = 1.5
+    ks.Transparency = 0.25
+    ks.Parent = knob
+
+    local sliderDragging = false
+    local function setVisual(value)
+        local alpha = math.clamp((value - minVal) / (maxVal - minVal), 0, 1)
+        fill.Size = UDim2.new(alpha, 0, 1, 0)
+        knob.Position = UDim2.new(alpha, -10, 0.5, -10)
+        valueLabel.Text = string.format("%." .. decimals .. "f", value) .. (suffix or "")
+    end
+    local function updateFromX(x)
+        local tp = track.AbsolutePosition.X
+        local ts = track.AbsoluteSize.X
+        local alpha = math.clamp((x - tp) / ts, 0, 1)
+        local value = minVal + (maxVal - minVal) * alpha
+        setVisual(value)
+        onChange(value)
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sliderDragging = true
+            updateFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if sliderDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            sliderDragging = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if sliderDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromX(input.Position.X)
+        end
+    end)
+
+    setVisual(defVal)
+    return container, function(v) setVisual(v); onChange(v) end
+end
+
+-- ============ TOGGLE ============
+local function createToggle(parent, order, labelText, defOn, onToggle)
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, -8, 0, 40)
+    container.BackgroundTransparency = 1
+    container.LayoutOrder = order
+    container.Parent = parent
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -70, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Theme.text
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = 13
+    label.Parent = container
+
+    local switch = Instance.new("TextButton")
+    switch.Size = UDim2.new(0, 54, 0, 28)
+    switch.Position = UDim2.new(1, -54, 0.5, -14)
+    switch.BackgroundColor3 = Theme.track
+    switch.Text = ""
+    switch.AutoButtonColor = false
+    switch.Parent = container
+    local sc = Instance.new("UICorner")
+    sc.CornerRadius = UDim.new(1, 0)
+    sc.Parent = switch
+
+    local switchKnob = Instance.new("Frame")
+    switchKnob.Size = UDim2.new(0, 22, 0, 22)
+    switchKnob.Position = UDim2.new(0, 3, 0.5, -11)
+    switchKnob.BackgroundColor3 = Theme.accent
+    switchKnob.BorderSizePixel = 0
+    switchKnob.Parent = switch
+    local kc = Instance.new("UICorner")
+    kc.CornerRadius = UDim.new(1, 0)
+    kc.Parent = switchKnob
+
+    local on = defOn
+    local function render()
+        TweenService:Create(switchKnob, TweenInfo.new(0.18), {
+            Position = on and UDim2.new(1, -25, 0.5, -11) or UDim2.new(0, 3, 0.5, -11)
+        }):Play()
+        TweenService:Create(switch, TweenInfo.new(0.18), {
+            BackgroundColor3 = on and Theme.accentDark or Theme.track
+        }):Play()
+    end
+    render()
+
+    switch.MouseButton1Click:Connect(function()
+        on = not on
+        render()
+        onToggle(on)
+    end)
+    return container
+end
+
+-- ============ CONTROLS ============
+createSlider(content, 1, "Field of View", CONFIG.FOV_MIN, CONFIG.FOV_MAX, State.fov, "°",
+    function(v) State.fov = math.floor(v) end, 0)
+
+createSlider(content, 2, "Petal Rain Speed", CONFIG.PETAL_SPEED_MIN, CONFIG.PETAL_SPEED_MAX, State.petalSpeed, "x",
+    function(v) State.petalSpeed = v end, 1)
+
+createSlider(content, 3, "Walk Speed", CONFIG.WALKSPEED_MIN, CONFIG.WALKSPEED_MAX, State.walkSpeed, "",
+    function(v) State.walkSpeed = math.floor(v) end, 0)
+
+createToggle(content, 4, "Enable Walk Speed", State.speedEnabled, function(on)
+    State.speedEnabled = on
+end)
+
+createToggle(content, 5, "Pink Sky", State.pinkSky, function(on)
+    State.pinkSky = on
+    if on then applyPinkSky() else restoreSky() end
+end)
+
+-- ============ PETAL RAIN (simple, reliable) ============
+local function spawnPetal()
+    if not State.enabled or not State.petalsEnabled then return end
+
+    local petal = Instance.new("Frame")
+    local w = math.random(8, 16)
+    local h = math.random(5, 11)
+    petal.Size = UDim2.new(0, w, 0, h)
+    petal.BackgroundColor3 = (math.random() > 0.5) and Theme.petal or Theme.petalLight
+    petal.BackgroundTransparency = math.random(0.3, 0.65)
+    petal.BorderSizePixel = 0
+    petal.ZIndex = 0
+    petal.Position = UDim2.new(math.random() * 1.1 - 0.05, 0, -0.1, 0)
+    petal.Rotation = math.random(0, 360)
+    petal.Parent = petalLayer
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = petal
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Theme.petalDeep
+    stroke.Thickness = 1
+    stroke.Transparency = 0.5
+    stroke.Parent = petal
+
+    local baseDuration = math.random(5, 10)
+    local duration = baseDuration / math.max(State.petalSpeed, 0.1)
+    local drift = math.random(-50, 50) / 100
+    local spin = math.random(-220, 220)
+
+    local tween = TweenService:Create(petal, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+        Position = UDim2.new(petal.Position.X.Scale + drift, 0, 1.12, 0),
+        Rotation = petal.Rotation + spin,
+        BackgroundTransparency = 1,
+    })
+    tween:Play()
+    tween.Completed:Connect(function()
+        petal:Destroy()
+    end)
+end
+
+task.spawn(function()
+    while screenGui.Parent do
+        if State.enabled and State.petalsEnabled then
+            local count = math.max(1, math.floor(State.petalSpeed * 2))
+            for i = 1, count do
+                spawnPetal()
+            end
+        end
+        task.wait(math.clamp(0.18 / math.max(State.petalSpeed, 0.1), 0.04, 0.4))
+    end
+end)
+
+-- ============ BUTTON HOVER ============
+local function addHover(btn, hoverColor, normalColor)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = hoverColor }):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = normalColor }):Play()
+    end)
+end
+addHover(minBtn, Theme.accentDark, Theme.panelLight)
+addHover(closeBtn, Theme.accentDark, Theme.panelLight)
+
+local minimized = false
+local function setMinimized(v)
+    minimized = v
+    TweenService:Create(main, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = v and UDim2.new(0, 360, 0, 64) or UDim2.new(0, 360, 0, 560)
+    }):Play()
+    content.Visible = not v
+end
+minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
+closeBtn.MouseButton1Click:Connect(function()
+    State.enabled = false
+    screenGui.Enabled = false
+end)
+
+-- ============ FOV LOCK + WALKSPEED ============
+local function bindCamera(cam) camera = cam end
+bindCamera(workspace.CurrentCamera)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    bindCamera(workspace.CurrentCamera)
+end)
+
+RunService.RenderStepped:Connect(function()
+    if State.enabled and camera then camera.FieldOfView = State.fov end
+end)
+
+RunService.Heartbeat:Connect(function()
+    if not State.enabled then return end
+    local char = player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if humanoid and State.speedEnabled and humanoid.WalkSpeed ~= State.walkSpeed then
+        humanoid.WalkSpeed = State.walkSpeed
+    end
+end)
+
+-- ============ TOGGLE (RightShift) ============
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        screenGui.Enabled = not screenGui.Enabled
+        State.enabled = screenGui.Enabled
+    end
+end)
