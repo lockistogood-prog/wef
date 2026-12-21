@@ -1,15 +1,104 @@
 
--- LUNYX SERVER
--- Opt-in training target authorization
+-- LUNYX OPT-IN TRAINING AIM ASSIST
 
 local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
-local function setupPlayer(player)
-    player:SetAttribute("AimAssistAllowed", true)
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local Aim = {
+    Enabled = false,
+    Smoothness = 50,
+    Range = 300,
+    Key = Enum.KeyCode.Q
+}
+
+local function getTarget()
+    local bestTarget = nil
+    local bestDistance = math.huge
+
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other ~= player
+            and other:GetAttribute("AimAssistAllowed") == true
+            and player:GetAttribute("AimAssistAllowed") == true then
+
+            local character = other.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            local hum = character and character:FindFirstChildOfClass("Humanoid")
+
+            if root and hum and hum.Health > 0 then
+                local distance = (root.Position - camera.CFrame.Position).Magnitude
+                local screenPos, onScreen = camera:WorldToViewportPoint(root.Position)
+
+                if onScreen and screenPos.Z > 0 and distance <= Aim.Range then
+                    local rayParams = RaycastParams.new()
+                    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+                    rayParams.FilterDescendantsInstances = {
+                        player.Character
+                    }
+
+                    local direction = root.Position - camera.CFrame.Position
+                    local result = workspace:Raycast(
+                        camera.CFrame.Position,
+                        direction,
+                        rayParams
+                    )
+
+                    if result and result.Instance:IsDescendantOf(character) then
+                        local center = Vector2.new(
+                            camera.ViewportSize.X / 2,
+                            camera.ViewportSize.Y / 2
+                        )
+
+                        local screenDistance = (
+                            Vector2.new(screenPos.X, screenPos.Y) - center
+                        ).Magnitude
+
+                        if screenDistance < bestDistance then
+                            bestDistance = screenDistance
+                            bestTarget = root
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return bestTarget
 end
 
-Players.PlayerAdded:Connect(setupPlayer)
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
 
-for _, player in ipairs(Players:GetPlayers()) do
-    setupPlayer(player)
-end
+    if input.KeyCode == Aim.Key then
+        Aim.Enabled = not Aim.Enabled
+        print("Aim assist:", Aim.Enabled and "ON" or "OFF")
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if not Aim.Enabled then return end
+
+    if player:GetAttribute("AimAssistAllowed") ~= true then
+        Aim.Enabled = false
+        return
+    end
+
+    local target = getTarget()
+    if not target then return end
+
+    local current = camera.CFrame
+    local desired = CFrame.lookAt(
+        current.Position,
+        target.Position
+    )
+
+    local alpha = 1 - (Aim.Smoothness / 100)
+    alpha = math.clamp(alpha, 0.01, 1)
+
+    camera.CFrame = current:Lerp(desired, alpha)
+end)
+
+print("LUNYX OPT-IN AIM ASSIST READY")
