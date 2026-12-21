@@ -1,63 +1,30 @@
 
--- LUNYX RAGE GUI
--- Place this LocalScript in StarterPlayer > StarterPlayerScripts
+-- LUNYX GUI - RELIABLE LOADER
+-- Put this LocalScript in:
+-- StarterPlayer > StarterPlayerScripts
+-- Test using Play in Roblox Studio.
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local old = playerGui:FindFirstChild("LunyxGUI")
-if old then old:Destroy() end
-
-local settings = {
-    Speed = false,
-    Flight = false,
-    Spin = false,
-    Noclip = false,
-    SpeedValue = 32,
-    SpinValue = 360,
-    FlightValue = 45,
-    Smoothness = 0.2,
-}
-
-local binds = {
-    Speed = Enum.KeyCode.G,
-    Flight = Enum.KeyCode.F,
-    Spin = Enum.KeyCode.B,
-    Noclip = Enum.KeyCode.N,
-    ToggleGUI = Enum.KeyCode.RightShift,
-}
-
-local character, humanoid, root
-local bodyVelocity, bodyGyro
-local noclipCache = {}
-local listeningFor = nil
-
-local function updateCharacter()
-    character = player.Character or player.CharacterAdded:Wait()
-    humanoid = character:WaitForChild("Humanoid")
-    root = character:WaitForChild("HumanoidRootPart")
+-- Remove previous copy
+local previous = playerGui:FindFirstChild("LunyxGUI")
+if previous then
+    previous:Destroy()
 end
-
-updateCharacter()
-player.CharacterAdded:Connect(function()
-    task.wait(0.5)
-    updateCharacter()
-    noclipCache = {}
-end)
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "LunyxGUI"
 gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
 gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(330, 440)
-main.Position = UDim2.new(0, 30, 0.3, 0)
-main.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
+main.Name = "Main"
+main.Size = UDim2.fromOffset(360, 400)
+main.Position = UDim2.new(0.5, -180, 0.5, -200)
+main.BackgroundColor3 = Color3.fromRGB(17, 17, 25)
 main.BorderSizePixel = 0
 main.Parent = gui
 
@@ -65,220 +32,116 @@ local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 12)
 corner.Parent = main
 
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(190, 35, 65)
+stroke.Thickness = 2
+stroke.Parent = main
+
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 42)
-title.BackgroundColor3 = Color3.fromRGB(120, 20, 40)
-title.Text = "LUNYX | CONTROL PANEL"
+title.Size = UDim2.new(1, 0, 0, 55)
+title.BackgroundColor3 = Color3.fromRGB(115, 20, 45)
+title.Text = "LUNYX CONTROL CENTER"
 title.TextColor3 = Color3.new(1, 1, 1)
+title.TextSize = 18
 title.Font = Enum.Font.GothamBold
-title.TextSize = 16
 title.Parent = main
 
-local function makeButton(text, y)
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 12)
+titleCorner.Parent = title
+
+local content = Instance.new("Frame")
+content.Position = UDim2.fromOffset(12, 68)
+content.Size = UDim2.new(1, -24, 1, -82)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 9)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = content
+
+local function createButton(label)
     local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -24, 0, 34)
-    button.Position = UDim2.fromOffset(12, y)
-    button.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+    button.Size = UDim2.new(1, 0, 0, 42)
+    button.BackgroundColor3 = Color3.fromRGB(43, 43, 58)
     button.TextColor3 = Color3.new(1, 1, 1)
-    button.Font = Enum.Font.Gotham
-    button.TextSize = 13
-    button.Text = text
-    button.Parent = main
+    button.TextSize = 14
+    button.Font = Enum.Font.GothamSemibold
+    button.Text = label
+    button.AutoButtonColor = true
+    button.Parent = content
 
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 7)
+    c.CornerRadius = UDim.new(0, 8)
     c.Parent = button
 
     return button
 end
 
-local function refreshButton(button, name, key)
-    button.Text = name .. ": " ..
-        (settings[name] and "ON" or "OFF") ..
-        "  [" .. key.Name .. "]"
-    button.BackgroundColor3 = settings[name]
-        and Color3.fromRGB(120, 25, 45)
-        or Color3.fromRGB(45, 45, 58)
-end
-
-local controls = {}
-local names = {"Speed", "Flight", "Spin", "Noclip"}
-
-for i, name in ipairs(names) do
-    local button = makeButton("", 55 + (i - 1) * 43)
-    controls[name] = button
-
-    refreshButton(button, name, binds[name])
-
-    button.MouseButton1Click:Connect(function()
-        settings[name] = not settings[name]
-        refreshButton(button, name, binds[name])
-    end)
-end
-
-local function makeSlider(labelText, y, minValue, maxValue, settingName)
+local function createStatus(message)
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -24, 0, 20)
-    label.Position = UDim2.fromOffset(12, y)
+    label.Size = UDim2.new(1, 0, 0, 30)
     label.BackgroundTransparency = 1
-    label.TextColor3 = Color3.new(1, 1, 1)
-    label.Font = Enum.Font.Gotham
+    label.TextColor3 = Color3.fromRGB(100, 255, 150)
     label.TextSize = 12
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = main
+    label.Font = Enum.Font.Gotham
+    label.Text = message
+    label.Parent = content
+    return label
+end
 
-    local slider = Instance.new("TextButton")
-    slider.Size = UDim2.new(1, -24, 0, 22)
-    slider.Position = UDim2.fromOffset(12, y + 20)
-    slider.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
-    slider.TextColor3 = Color3.new(1, 1, 1)
-    slider.Font = Enum.Font.Gotham
-    slider.TextSize = 11
-    slider.Parent = main
+local features = {
+    "Speed",
+    "Flight",
+    "Spin",
+    "Noclip"
+}
 
-    local function update()
-        label.Text = labelText .. ": " .. tostring(settings[settingName])
-        slider.Text = "click to increase"
-    end
+local enabled = {}
 
-    slider.MouseButton1Click:Connect(function()
-        local current = settings[settingName]
-        current += 5
-        if current > maxValue then current = minValue end
-        settings[settingName] = current
-        update()
+for _, name in ipairs(features) do
+    enabled[name] = false
+
+    local button = createButton(name .. " : OFF")
+
+    button.Activated:Connect(function()
+        enabled[name] = not enabled[name]
+
+        button.Text = name .. (enabled[name] and " : ON" or " : OFF")
+        button.BackgroundColor3 = enabled[name]
+            and Color3.fromRGB(145, 25, 55)
+            or Color3.fromRGB(43, 43, 58)
     end)
-
-    update()
 end
 
-makeSlider("Speed", 235, 16, 100, "SpeedValue")
-makeSlider("Flight", 280, 20, 100, "FlightValue")
-makeSlider("Spin", 325, 90, 1080, "SpinValue")
+local status = createStatus("GUI LOADED SUCCESSFULLY")
 
-local keyButton = makeButton("EDIT KEYBINDS", 375)
-keyButton.MouseButton1Click:Connect(function()
-    listeningFor = "Speed"
-    keyButton.Text = "PRESS A KEY FOR SPEED"
+local closeButton = createButton("HIDE GUI")
+
+closeButton.Activated:Connect(function()
+    main.Visible = false
 end)
 
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -24, 0, 20)
-status.Position = UDim2.fromOffset(12, 412)
-status.BackgroundTransparency = 1
-status.Text = "RightShift = hide/show"
-status.TextColor3 = Color3.fromRGB(180, 180, 190)
-status.Font = Enum.Font.Gotham
-status.TextSize = 11
-status.Parent = main
+local openButton = Instance.new("TextButton")
+openButton.Size = UDim2.fromOffset(115, 38)
+openButton.Position = UDim2.new(0, 15, 0.5, 0)
+openButton.BackgroundColor3 = Color3.fromRGB(125, 20, 45)
+openButton.Text = "OPEN LUNYX"
+openButton.TextColor3 = Color3.new(1, 1, 1)
+openButton.Font = Enum.Font.GothamBold
+openButton.TextSize = 13
+openButton.Visible = false
+openButton.Parent = gui
 
-local function toggle(name)
-    settings[name] = not settings[name]
-    refreshButton(controls[name], name, binds[name])
-end
-
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-
-    if listeningFor then
-        if input.UserInputType == Enum.UserInputType.Keyboard then
-            binds[listeningFor] = input.KeyCode
-            listeningFor = nil
-            keyButton.Text = "EDIT KEYBINDS"
-            for _, name in ipairs(names) do
-                refreshButton(controls[name], name, binds[name])
-            end
-        end
-        return
-    end
-
-    if input.KeyCode == binds.ToggleGUI then
-        main.Visible = not main.Visible
-        return
-    end
-
-    for _, name in ipairs(names) do
-        if input.KeyCode == binds[name] then
-            toggle(name)
-        end
-    end
+openButton.Activated:Connect(function()
+    main.Visible = true
+    openButton.Visible = false
 end)
 
-RunService.RenderStepped:Connect(function(dt)
-    if not character or not humanoid or not root then return end
-
-    humanoid.WalkSpeed = settings.Speed and settings.SpeedValue or 16
-
-    if settings.Spin then
-        root.CFrame = root.CFrame * CFrame.Angles(
-            0,
-            math.rad(settings.SpinValue * dt),
-            0
-        )
-    end
-
-    if settings.Noclip then
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if noclipCache[part] == nil then
-                    noclipCache[part] = part.CanCollide
-                end
-                part.CanCollide = false
-            end
-        end
-    else
-        for part, oldValue in pairs(noclipCache) do
-            if part and part.Parent then
-                part.CanCollide = oldValue
-            end
-        end
-        noclipCache = {}
-    end
-
-    if settings.Flight then
-        if not bodyVelocity or not bodyVelocity.Parent then
-            bodyVelocity = Instance.new("BodyVelocity")
-            bodyVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-            bodyVelocity.Parent = root
-
-            bodyGyro = Instance.new("BodyGyro")
-            bodyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-            bodyGyro.P = 10000
-            bodyGyro.Parent = root
-        end
-
-        local camera = workspace.CurrentCamera
-        local direction = Vector3.zero
-
-        if UIS:IsKeyDown(Enum.KeyCode.W) then
-            direction += camera.CFrame.LookVector
-        end
-        if UIS:IsKeyDown(Enum.KeyCode.S) then
-            direction -= camera.CFrame.LookVector
-        end
-        if UIS:IsKeyDown(Enum.KeyCode.A) then
-            direction -= camera.CFrame.RightVector
-        end
-        if UIS:IsKeyDown(Enum.KeyCode.D) then
-            direction += camera.CFrame.RightVector
-        end
-        if UIS:IsKeyDown(Enum.KeyCode.Space) then
-            direction += Vector3.yAxis
-        end
-        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
-            direction -= Vector3.yAxis
-        end
-
-        bodyVelocity.Velocity =
-            direction.Magnitude > 0
-            and direction.Unit * settings.FlightValue
-            or Vector3.zero
-
-        bodyGyro.CFrame = camera.CFrame
-    else
-        if bodyVelocity then bodyVelocity:Destroy() bodyVelocity = nil end
-        if bodyGyro then bodyGyro:Destroy() bodyGyro = nil end
-    end
+closeButton.Activated:Connect(function()
+    main.Visible = false
+    openButton.Visible = true
 end)
 
-print("Lunyx GUI loaded successfully.")
+print("[LUNYX] GUI loaded successfully!")
