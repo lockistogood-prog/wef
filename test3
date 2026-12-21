@@ -1,15 +1,50 @@
-if settings.Aim then
-    local target = getTarget()
 
-    if target then
-        local desired = CFrame.lookAt(
-            camera.CFrame.Position,
-            target.Position
-        )
+--[[
+    RAGE CONTROL CENTER X
+    Roblox Studio - LocalScript
+    Place in StarterPlayer > StarterPlayerScripts
 
-        camera.CFrame = camera.CFrame:Lerp(
-            desired,
-            math.clamp(settings.Smoothness, 0.01, 1)
-        )
-    end
-end
+    Features:
+    - NPC aim assist
+    - NPC ESP
+    - Flight
+    - Walk speed
+    - Noclip
+    - Spin effect
+    - Hit VFX + sound
+    - Custom keybinds
+    - Adjustable sliders
+    - Draggable GUI
+
+    Targeting excludes all player characters.
+]]
+
+-- SERVICES
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Player = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- CONFIG
+
+local Config = {
+    MenuKey = Enum.KeyCode.RightShift,
+
+    AimKey = Enum.KeyCode.Q,
+    ESPKey = Enum.KeyCode.E,
+    FlightKey = Enum.KeyCode.F,
+    SpeedKey = Enum.KeyCode.G,
+    NoclipKey = Enum.KeyCode.N,
+    SpinKey = Enum.KeyCode.V,
+    VFXKey = Enum.KeyCode.H,
+
+    AimSmoothness = 0.15,
+    AimFOV = 180,
+
+    WalkSpeed = 32,
+    FlightSpeed = 55,
+    
