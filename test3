@@ -1,51 +1,15 @@
+if settings.Aim then
+    local target = getTarget()
 
--- PLAYER TARGETING
--- For your own Roblox experience
+    if target then
+        local desired = CFrame.lookAt(
+            camera.CFrame.Position,
+            target.Position
+        )
 
-local CHECK_TEAMS = false
-local TARGET_PART = "Head"
-
-local function getTarget()
-    local bestTarget = nil
-    local shortestDistance = settings.FOV
-    local center = camera.ViewportSize / 2
-
-    for _, target in ipairs(Players:GetPlayers()) do
-        if target ~= player then
-            local char = target.Character
-
-            if char then
-                local hum = char:FindFirstChildOfClass("Humanoid")
-                local part = char:FindFirstChild(TARGET_PART)
-
-                local sameTeam =
-                    CHECK_TEAMS
-                    and player.Team ~= nil
-                    and target.Team == player.Team
-
-                if hum and hum.Health > 0
-                    and part
-                    and not sameTeam then
-
-                    local screenPos, visible =
-                        camera:WorldToViewportPoint(part.Position)
-
-                    if visible and screenPos.Z > 0 then
-                        local distance = (
-                            Vector2.new(screenPos.X, screenPos.Y)
-                            - center
-                        ).Magnitude
-
-                        if distance < shortestDistance then
-                            shortestDistance = distance
-                            bestTarget = part
-                        end
-                    end
-                end
-            end
-        end
+        camera.CFrame = camera.CFrame:Lerp(
+            desired,
+            math.clamp(settings.Smoothness, 0.01, 1)
+        )
     end
-
-    return bestTarget
 end
-
