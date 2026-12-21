@@ -1,0 +1,716 @@
+-- CART3R.JAILBREAK :: Cherry Blossom FOV + Avatar Item Spawner v3
+-- Place in StarterPlayerScripts as a LocalScript, or run via executor.
+-- RightShift = toggle GUI · FOV 70–300 (no 120 cap) · petal rain speed control
+-- Avatar item spawner by Roblox asset ID
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local InsertService = game:GetService("InsertService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    FOV_MIN = 70,
+    FOV_MAX = 300,
+    FOV_DEFAULT = 70,
+
+    PETAL_SPEED_MIN = 0.2,
+    PETAL_SPEED_MAX = 3.0,
+    PETAL_SPEED_DEFAULT = 1.0,
+}
+
+local State = {
+    fov = CONFIG.FOV_DEFAULT,
+    petalSpeed = CONFIG.PETAL_SPEED_DEFAULT,
+    petalsEnabled = true,
+    enabled = true,
+}
+
+-- ============================================================
+-- THEME
+-- ============================================================
+local Theme = {
+    bg          = Color3.fromRGB(26, 14, 20),
+    panel       = Color3.fromRGB(40, 22, 30),
+    panelLight  = Color3.fromRGB(62, 34, 46),
+    accent      = Color3.fromRGB(255, 150, 190),
+    accentDark  = Color3.fromRGB(200, 90, 140),
+    text        = Color3.fromRGB(255, 238, 244),
+    textDim     = Color3.fromRGB(190, 150, 165),
+    track       = Color3.fromRGB(72, 42, 56),
+    fill        = Color3.fromRGB(255, 130, 180),
+    petal       = Color3.fromRGB(255, 185, 215),
+    petalLight  = Color3.fromRGB(255, 210, 230),
+    green       = Color3.fromRGB(120, 255, 160),
+    red         = Color3.fromRGB(255, 100, 100),
+}
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CherryBlossomFOV"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Fullscreen petal rain layer (behind GUI, above game)
+local petalLayer = Instance.new("Frame")
+petalLayer.Name = "PetalRain"
+petalLayer.Size = UDim2.new(1, 0, 1, 0)
+petalLayer.BackgroundTransparency = 1
+petalLayer.ClipsDescendants = true
+petalLayer.ZIndex = 0
+petalLayer.Parent = screenGui
+
+-- Backdrop glow
+local glow = Instance.new("ImageLabel")
+glow.Name = "Glow"
+glow.Size = UDim2.new(1, 80, 1, 80)
+glow.Position = UDim2.new(0, -40, 0, -40)
+glow.BackgroundTransparency = 1
+glow.Image = "rbxassetid://5028857084"
+glow.ImageColor3 = Theme.accent
+glow.ImageTransparency = 0.72
+glow.ScaleType = Enum.ScaleType.Slice
+glow.SliceCenter = Rect.new(24, 24, 276, 276)
+glow.ZIndex = 0
+glow.Parent = screenGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 360, 0, 620)
+main.Position = UDim2.new(0.5, -180, 0.5, -310)
+main.BackgroundColor3 = Theme.bg
+main.BackgroundTransparency = 0.04
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = true
+main.Draggable = true
+main.ZIndex = 2
+main.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 20)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Theme.accent
+mainStroke.Thickness = 1.5
+mainStroke.Transparency = 0.2
+mainStroke.Parent = main
+
+-- Header
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 64)
+header.BackgroundColor3 = Theme.panel
+header.BorderSizePixel = 0
+header.ZIndex = 3
+header.Parent = main
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 20)
+headerCorner.Parent = header
+
+local headerFix = Instance.new("Frame")
+headerFix.Size = UDim2.new(1, 0, 0, 20)
+headerFix.Position = UDim2.new(0, 0, 1, -20)
+headerFix.BackgroundColor3 = Theme.panel
+headerFix.BorderSizePixel = 0
+headerFix.ZIndex = 3
+headerFix.Parent = header
+
+local sakura = Instance.new("TextLabel")
+sakura.Size = UDim2.new(0, 34, 0, 34)
+sakura.Position = UDim2.new(0, 14, 0, 15)
+sakura.BackgroundColor3 = Theme.accentDark
+sakura.Text = "✿"
+sakura.TextColor3 = Theme.text
+sakura.Font = Enum.Font.GothamBold
+sakura.TextSize = 20
+sakura.ZIndex = 4
+sakura.Parent = header
+
+local sakuraCorner = Instance.new("UICorner")
+sakuraCorner.CornerRadius = UDim.new(0, 12)
+sakuraCorner.Parent = sakura
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -140, 0, 22)
+title.Position = UDim2.new(0, 58, 0, 14)
+title.BackgroundTransparency = 1
+title.Text = "Cherry Blossom FOV"
+title.TextColor3 = Theme.accent
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.ZIndex = 4
+title.Parent = header
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(1, -140, 0, 16)
+subtitle.Position = UDim2.new(0, 58, 0, 36)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "fov · petal rain · avatar items"
+subtitle.TextColor3 = Theme.textDim
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = 11
+subtitle.ZIndex = 4
+subtitle.Parent = header
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 30, 0, 30)
+minBtn.Position = UDim2.new(1, -74, 0, 17)
+minBtn.BackgroundColor3 = Theme.panelLight
+minBtn.Text = "—"
+minBtn.TextColor3 = Theme.text
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.AutoButtonColor = false
+minBtn.ZIndex = 4
+minBtn.Parent = header
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 10)
+minCorner.Parent = minBtn
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -40, 0, 17)
+closeBtn.BackgroundColor3 = Theme.panelLight
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Theme.text
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 4
+closeBtn.Parent = header
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 10)
+closeCorner.Parent = closeBtn
+
+-- Content scroll
+local content = Instance.new("ScrollingFrame")
+content.Size = UDim2.new(1, -36, 1, -80)
+content.Position = UDim2.new(0, 18, 0, 74)
+content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 4
+content.ScrollBarImageColor3 = Theme.accentDark
+content.CanvasSize = UDim2.new(0, 0, 0, 0)
+content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+content.ZIndex = 3
+content.Parent = main
+
+local contentLayout = Instance.new("UIListLayout")
+contentLayout.Padding = UDim.new(0, 14)
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.Parent = content
+
+-- ============================================================
+-- SLIDER
+-- ============================================================
+local function createSlider(parent, layoutOrder, labelText, minVal, maxVal, defaultVal, suffix, onChange, decimals)
+    decimals = decimals or 0
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, -8, 0, 64)
+    container.BackgroundTransparency = 1
+    container.LayoutOrder = layoutOrder
+    container.Parent = parent
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.65, 0, 0, 18)
+    label.Position = UDim2.new(0, 2, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Theme.text
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = 13
+    label.Parent = container
+
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Size = UDim2.new(0.35, -2, 0, 18)
+    valueLabel.Position = UDim2.new(0.65, 0, 0, 0)
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.Text = string.format("%." .. decimals .. "f", defaultVal) .. (suffix or "")
+    valueLabel.TextColor3 = Theme.accent
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.Font = Enum.Font.GothamBold
+    valueLabel.TextSize = 13
+    valueLabel.Parent = container
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, 0, 0, 12)
+    track.Position = UDim2.new(0, 0, 0, 34)
+    track.BackgroundColor3 = Theme.track
+    track.BorderSizePixel = 0
+    track.Parent = container
+
+    local trackCorner = Instance.new("UICorner")
+    trackCorner.CornerRadius = UDim.new(1, 0)
+    trackCorner.Parent = track
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = Theme.fill
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+
+    local fillCorner = Instance.new("UICorner")
+    fillCorner.CornerRadius = UDim.new(1, 0)
+    fillCorner.Parent = fill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 20, 0, 20)
+    knob.Position = UDim2.new(0, -10, 0.5, -10)
+    knob.BackgroundColor3 = Theme.accent
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 2
+    knob.Parent = track
+
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(1, 0)
+    knobCorner.Parent = knob
+
+    local knobStroke = Instance.new("UIStroke")
+    knobStroke.Color = Theme.text
+    knobStroke.Thickness = 1.5
+    knobStroke.Transparency = 0.25
+    knobStroke.Parent = knob
+
+    local dragging = false
+
+    local function setVisual(value)
+        local alpha = math.clamp((value - minVal) / (maxVal - minVal), 0, 1)
+        fill.Size = UDim2.new(alpha, 0, 1, 0)
+        knob.Position = UDim2.new(alpha, -10, 0.5, -10)
+        valueLabel.Text = string.format("%." .. decimals .. "f", value) .. (suffix or "")
+    end
+
+    local function updateFromX(x)
+        local trackPos = track.AbsolutePosition.X
+        local trackSize = track.AbsoluteSize.X
+        local alpha = math.clamp((x - trackPos) / trackSize, 0, 1)
+        local value = minVal + (maxVal - minVal) * alpha
+        setVisual(value)
+        onChange(value)
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            updateFromX(input.Position.X)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromX(input.Position.X)
+        end
+    end)
+
+    setVisual(defaultVal)
+    return container, function(v)
+        setVisual(v)
+        onChange(v)
+    end
+end
+
+-- ============================================================
+-- SLIDERS
+-- ============================================================
+local _, setFOV = createSlider(
+    content, 1, "Field of View", CONFIG.FOV_MIN, CONFIG.FOV_MAX, State.fov, "°",
+    function(v)
+        State.fov = math.floor(v)
+    end, 0
+)
+
+local _, setPetalSpeed = createSlider(
+    content, 2, "Petal Rain Speed", CONFIG.PETAL_SPEED_MIN, CONFIG.PETAL_SPEED_MAX, State.petalSpeed, "x",
+    function(v)
+        State.petalSpeed = v
+    end, 1
+)
+
+-- ============================================================
+-- AVATAR ITEM SPAWNER
+-- ============================================================
+local spawnerCard = Instance.new("Frame")
+spawnerCard.Size = UDim2.new(1, -8, 0, 210)
+spawnerCard.BackgroundColor3 = Theme.panel
+spawnerCard.BorderSizePixel = 0
+spawnerCard.LayoutOrder = 3
+spawnerCard.Parent = content
+
+local spawnerCorner = Instance.new("UICorner")
+spawnerCorner.CornerRadius = UDim.new(0, 14)
+spawnerCorner.Parent = spawnerCard
+
+local spawnerStroke = Instance.new("UIStroke")
+spawnerStroke.Color = Theme.accentDark
+spawnerStroke.Thickness = 1
+spawnerStroke.Transparency = 0.4
+spawnerStroke.Parent = spawnerCard
+
+local spawnerTitle = Instance.new("TextLabel")
+spawnerTitle.Size = UDim2.new(1, -24, 0, 20)
+spawnerTitle.Position = UDim2.new(0, 12, 0, 10)
+spawnerTitle.BackgroundTransparency = 1
+spawnerTitle.Text = "✿  Avatar Item by Asset ID"
+spawnerTitle.TextColor3 = Theme.accent
+spawnerTitle.TextXAlignment = Enum.TextXAlignment.Left
+spawnerTitle.Font = Enum.Font.GothamBold
+spawnerTitle.TextSize = 13
+spawnerTitle.Parent = spawnerCard
+
+local idBox = Instance.new("TextBox")
+idBox.Size = UDim2.new(1, -24, 0, 36)
+idBox.Position = UDim2.new(0, 12, 0, 38)
+idBox.BackgroundColor3 = Theme.track
+idBox.BorderSizePixel = 0
+idBox.PlaceholderText = "Enter Roblox asset ID (e.g. 123456789)"
+idBox.PlaceholderColor3 = Theme.textDim
+idBox.Text = ""
+idBox.TextColor3 = Theme.text
+idBox.Font = Enum.Font.Gotham
+idBox.TextSize = 12
+idBox.ClearTextOnFocus = false
+idBox.Parent = spawnerCard
+
+local idCorner = Instance.new("UICorner")
+idCorner.CornerRadius = UDim.new(0, 10)
+idCorner.Parent = idBox
+
+local idStroke = Instance.new("UIStroke")
+idStroke.Color = Theme.accentDark
+idStroke.Thickness = 1
+idStroke.Transparency = 0.5
+idStroke.Parent = idBox
+
+local spawnBtn = Instance.new("TextButton")
+spawnBtn.Size = UDim2.new(0.5, -16, 0, 34)
+spawnBtn.Position = UDim2.new(0, 12, 0, 84)
+spawnBtn.BackgroundColor3 = Theme.accentDark
+spawnBtn.Text = "✦  Spawn Item"
+spawnBtn.TextColor3 = Theme.text
+spawnBtn.Font = Enum.Font.GothamBold
+spawnBtn.TextSize = 12
+spawnBtn.AutoButtonColor = false
+spawnBtn.Parent = spawnerCard
+
+local spawnCorner = Instance.new("UICorner")
+spawnCorner.CornerRadius = UDim.new(0, 10)
+spawnCorner.Parent = spawnBtn
+
+local clearBtn = Instance.new("TextButton")
+clearBtn.Size = UDim2.new(0.5, -16, 0, 34)
+clearBtn.Position = UDim2.new(0.5, 4, 0, 84)
+clearBtn.BackgroundColor3 = Theme.panelLight
+clearBtn.Text = "✕  Clear Items"
+clearBtn.TextColor3 = Theme.text
+clearBtn.Font = Enum.Font.GothamMedium
+clearBtn.TextSize = 12
+clearBtn.AutoButtonColor = false
+clearBtn.Parent = spawnerCard
+
+local clearCorner = Instance.new("UICorner")
+clearCorner.CornerRadius = UDim.new(0, 10)
+clearCorner.Parent = clearBtn
+
+local spawnStatus = Instance.new("TextLabel")
+spawnStatus.Size = UDim2.new(1, -24, 0, 20)
+spawnStatus.Position = UDim2.new(0, 12, 0, 126)
+spawnStatus.BackgroundTransparency = 1
+spawnStatus.Text = "Ready — enter an ID and press Spawn"
+spawnStatus.TextColor3 = Theme.textDim
+spawnStatus.TextXAlignment = Enum.TextXAlignment.Left
+spawnStatus.Font = Enum.Font.Gotham
+spawnStatus.TextSize = 11
+spawnStatus.TextWrapped = true
+spawnStatus.Parent = spawnerCard
+
+local listLabel = Instance.new("TextLabel")
+listLabel.Size = UDim2.new(1, -24, 0, 16)
+listLabel.Position = UDim2.new(0, 12, 0, 150)
+listLabel.BackgroundTransparency = 1
+listLabel.Text = "Spawned items:"
+listLabel.TextColor3 = Theme.textDim
+listLabel.TextXAlignment = Enum.TextXAlignment.Left
+listLabel.Font = Enum.Font.GothamMedium
+listLabel.TextSize = 10
+listLabel.Parent = spawnerCard
+
+local itemList = Instance.new("ScrollingFrame")
+itemList.Size = UDim2.new(1, -24, 0, 44)
+itemList.Position = UDim2.new(0, 12, 0, 168)
+itemList.BackgroundTransparency = 1
+itemList.BorderSizePixel = 0
+itemList.ScrollBarThickness = 3
+itemList.ScrollBarImageColor3 = Theme.accentDark
+itemList.CanvasSize = UDim2.new(0, 0, 0, 0)
+itemList.AutomaticCanvasSize = Enum.AutomaticSize.X
+itemList.ScrollBarImageTransparency = 0
+itemList.Parent = spawnerCard
+
+local itemLayout = Instance.new("UIListLayout")
+itemLayout.FillDirection = Enum.FillDirection.Horizontal
+itemLayout.Padding = UDim.new(0, 6)
+itemLayout.SortOrder = Enum.SortOrder.LayoutOrder
+itemLayout.Parent = itemList
+
+local function addStatus(msg, color)
+    spawnStatus.Text = msg
+    spawnStatus.TextColor3 = color or Theme.textDim
+end
+
+local function clearAvatarItems()
+    local char = player.Character
+    if not char then return end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Accessory") or v:IsA("Shirt") or v:IsA("Pants") or v:IsA("Hat") or v:IsA("Decal") or v:IsA("SpecialMesh") or v:IsA("ShirtGraphic") then
+            if v:GetAttribute("CB_Item") then
+                v:Destroy()
+            end
+        end
+    end
+    for _, child in ipairs(itemList:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+    addStatus("Cleared spawned items", Theme.textDim)
+end
+
+local function attachAccessory(accessory, char)
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then
+        accessory.Parent = char
+        return
+    end
+    local handle = accessory:FindFirstChild("Handle")
+    if handle then
+        accessory.Parent = char
+        humanoid:AddAccessory(accessory)
+    else
+        accessory.Parent = char
+    end
+end
+
+local function spawnItemById(id)
+    if not id or id == "" then
+        addStatus("⚠ Enter a valid asset ID", Theme.red)
+        return
+    end
+    local assetId = tonumber(id)
+    if not assetId then
+        addStatus("⚠ Asset ID must be a number", Theme.red)
+        return
+    end
+    local char = player.Character
+    if not char then
+        addStatus("⚠ Character not loaded", Theme.red)
+        return
+    end
+
+    addStatus("Fetching asset " .. assetId .. "...", Theme.accent)
+
+    local ok, model = pcall(function()
+        return InsertService:LoadAsset(assetId)
+    end)
+    if not ok or not model then
+        addStatus("✕ Failed to load asset " .. assetId, Theme.red)
+        if model then model:Destroy() end
+        return
+    end
+
+    local item = model:GetChildren()[1]
+    if not item then
+        addStatus("✕ Asset has no content", Theme.red)
+        model:Destroy()
+        return
+    end
+
+    item:SetAttribute("CB_Item", true)
+
+    if item:IsA("Accessory") or item:IsA("Hat") then
+        attachAccessory(item, char)
+    elseif item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") or item:IsA("Decal") then
+        item.Parent = char
+    elseif item:IsA("Model") then
+        -- Try to find an accessory inside
+        local found = false
+        for _, d in ipairs(item:GetDescendants()) do
+            if d:IsA("Accessory") or d:IsA("Hat") then
+                d:SetAttribute("CB_Item", true)
+                d:Clone()
+                local clone = d:Clone()
+                clone:SetAttribute("CB_Item", true)
+                attachAccessory(clone, char)
+                found = true
+            end
+        end
+        if not found then
+            item.Parent = char
+        end
+    else
+        item.Parent = char
+    end
+
+    model:Destroy()
+
+    -- Add chip to list
+    local chip = Instance.new("TextButton")
+    chip.Size = UDim2.new(0, 86, 0, 30)
+    chip.BackgroundColor3 = Theme.accentDark
+    chip.Text = "ID " .. assetId
+    chip.TextColor3 = Theme.text
+    chip.Font = Enum.Font.GothamMedium
+    chip.TextSize = 10
+    chip.AutoButtonColor = false
+    chip.Parent = itemList
+    local chipCorner = Instance.new("UICorner")
+    chipCorner.CornerRadius = UDim.new(0, 8)
+    chipCorner.Parent = chip
+    chip.MouseButton1Click:Connect(function()
+        clearAvatarItems()
+    end)
+
+    addStatus("✓ Spawned asset " .. assetId, Theme.green)
+end
+
+spawnBtn.MouseButton1Click:Connect(function()
+    spawnItemById(idBox.Text)
+end)
+clearBtn.MouseButton1Click:Connect(clearAvatarItems)
+
+-- ============================================================
+-- PETAL RAIN (fullscreen, speed-controlled)
+-- ============================================================
+local function spawnPetal()
+    local petal = Instance.new("Frame")
+    local w = math.random(8, 16)
+    local h = math.random(5, 10)
+    petal.Size = UDim2.new(0, w, 0, h)
+    petal.BackgroundColor3 = (math.random() > 0.5) and Theme.petal or Theme.petalLight
+    petal.BackgroundTransparency = math.random(40, 75) / 100
+    petal.BorderSizePixel = 0
+    petal.Position = UDim2.new(math.random() * 1.1 - 0.05, 0, -0.08, 0)
+    petal.Rotation = math.random(0, 360)
+    petal.ZIndex = 0
+    petal.Parent = petalLayer
+
+    local petalCorner = Instance.new("UICorner")
+    petalCorner.CornerRadius = UDim.new(1, 0)
+    petalCorner.Parent = petal
+
+    local baseDuration = math.random(5, 10)
+    local duration = baseDuration / math.max(State.petalSpeed, 0.1)
+    local drift = math.random(-40, 40) / 100
+    local spin = math.random(-220, 220)
+
+    local tween = TweenService:Create(petal, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+        Position = UDim2.new(petal.Position.X.Scale + drift, 0, 1.12, 0),
+        Rotation = petal.Rotation + spin,
+        BackgroundTransparency = 1,
+    })
+    tween:Play()
+    tween.Completed:Connect(function()
+        petal:Destroy()
+    end)
+end
+
+task.spawn(function()
+    while screenGui.Parent do
+        if State.petalsEnabled and State.enabled then
+            -- spawn rate scales with speed too
+            local count = math.max(1, math.floor(State.petalSpeed + 0.5))
+            for i = 1, count do
+                spawnPetal()
+            end
+        end
+        task.wait(math.clamp(0.05 / math.max(State.petalSpeed, 0.1), 0.02, 0.25))
+    end
+end)
+
+-- ============================================================
+-- BUTTON INTERACTIONS
+-- ============================================================
+local function addHover(btn, hoverColor, normalColor)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = hoverColor }):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = normalColor }):Play()
+    end)
+end
+addHover(minBtn, Theme.accentDark, Theme.panelLight)
+addHover(closeBtn, Theme.accentDark, Theme.panelLight)
+addHover(spawnBtn, Theme.accent, Theme.accentDark)
+addHover(clearBtn, Theme.accentDark, Theme.panelLight)
+
+local minimized = false
+local function setMinimized(v)
+    minimized = v
+    TweenService:Create(main, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = v and UDim2.new(0, 360, 0, 64) or UDim2.new(0, 360, 0, 620)
+    }):Play()
+    content.Visible = not v
+end
+
+minBtn.MouseButton1Click:Connect(function()
+    setMinimized(not minimized)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    State.enabled = false
+    screenGui.Enabled = false
+end)
+
+-- ============================================================
+-- CAMERA FOV LOCK (no 120 cap, survives respawns)
+-- ============================================================
+local function bindCamera(cam)
+    camera = cam
+end
+bindCamera(workspace.CurrentCamera)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    bindCamera(workspace.CurrentCamera)
+end)
+
+RunService.RenderStepped:Connect(function()
+    if State.enabled and camera then
+        camera.FieldOfView = State.fov
+    end
+end)
+
+-- ============================================================
+-- TOGGLE (RightShift)
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        screenGui.Enabled = not screenGui.Enabled
+        State.enabled = screenGui.Enabled
+    end
+end)
+
+-- ============================================================
+-- INIT
+-- ============================================================
+State.fov = CONFIG.FOV_DEFAULT
