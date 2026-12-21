@@ -1,82 +1,465 @@
 
+-- LUNYX | RAGE GUI
+-- Roblox Studio - StarterPlayerScripts
+-- All abilities are client-side gameplay features.
+
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
-local event = ReplicatedStorage:WaitForChild("TrainingAimOptIn")
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
 
-local enabled = false
-local smoothness = 50
-local range = 300
+local Settings = {
+    Aim = false,
+    AimSmooth = 8,
+    AimFOV = 180,
 
-local function toggle()
-    enabled = not enabled
-    print("Training aim assist:", enabled and "ON" or "OFF")
+    Spin = false,
+    SpinSpeed = 15,
+
+    Flight = false,
+    FlightSpeed = 65,
+
+    Speed = false,
+    WalkSpeed = 40,
+
+    Noclip = false
+}
+
+local Character, Humanoid, Root
+
+local function UpdateCharacter(char)
+    Character = char
+    Humanoid = char:WaitForChild("Humanoid")
+    Root = char:WaitForChild("HumanoidRootPart")
 end
 
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
+UpdateCharacter(Player.Character or Player.CharacterAdded:Wait())
+Player.CharacterAdded:Connect(UpdateCharacter)
 
-    if input.KeyCode == Enum.KeyCode.Q then
-        toggle()
+-- GUI
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "LunyxRageGUI"
+GUI.ResetOnSpawn = false
+GUI.Parent = Player:WaitForChild("PlayerGui")
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(330, 490)
+Main.Position = UDim2.new(0, 40, 0.5, -245)
+Main.BackgroundColor3 = Color3.fromRGB(17, 17, 23)
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Main
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(190, 30, 55)
+Stroke.Thickness = 2
+Stroke.Parent = Main
+
+local Header = Instance.new("TextLabel")
+Header.Size = UDim2.new(1, 0, 0, 48)
+Header.BackgroundColor3 = Color3.fromRGB(35, 15, 24)
+Header.Text = "LUNYX  |  RAGE CONTROL"
+Header.TextColor3 = Color3.fromRGB(255, 65, 90)
+Header.Font = Enum.Font.GothamBold
+Header.TextSize = 17
+Header.Parent = Main
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.Parent = Header
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Position = UDim2.fromOffset(10, 58)
+Scroll.Size = UDim2.new(1, -20, 1, -68)
+Scroll.BackgroundTransparency = 1
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 4
+Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 9)
+Layout.SortOrder = Enum.SortOrder.LayoutOrder
+Layout.Parent = Scroll
+
+local function MakeButton(name, callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, -8, 0, 37)
+    Button.BackgroundColor3 = Color3.fromRGB(35, 35, 44)
+    Button.TextColor3 = Color3.new(1, 1, 1)
+    Button.TextSize = 13
+    Button.Font = Enum.Font.GothamSemibold
+    Button.Text = name
+    Button.AutoButtonColor = true
+    Button.Parent = Scroll
+
+    local C = Instance.new("UICorner")
+    C.CornerRadius = UDim.new(0, 6)
+    C.Parent = Button
+
+    Button.MouseButton1Click:Connect(callback)
+
+    return Button
+end
+
+local function MakeSlider(name, min, max, default, callback)
+    local Container = Instance.new("Frame")
+    Container.Size = UDim2.new(1, -8, 0, 58)
+    Container.BackgroundColor3 = Color3.fromRGB(29, 29, 38)
+    Container.Parent = Scroll
+
+    local C = Instance.new("UICorner")
+    C.CornerRadius = UDim.new(0, 6)
+    C.Parent = Container
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, -12, 0, 25)
+    Label.Position = UDim2.fromOffset(8, 0)
+    Label.BackgroundTransparency = 1
+    Label.TextColor3 = Color3.new(1, 1, 1)
+    Label.Font = Enum.Font.Gotham
+    Label.TextSize = 12
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Container
+
+    local Track = Instance.new("TextButton")
+    Track.Size = UDim2.new(1, -16, 0, 8)
+    Track.Position = UDim2.fromOffset(8, 37)
+    Track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
+    Track.Text = ""
+    Track.AutoButtonColor = false
+    Track.Parent = Container
+
+    local Fill = Instance.new("Frame")
+    Fill.BackgroundColor3 = Color3.fromRGB(220, 35, 65)
+    Fill.BorderSizePixel = 0
+    Fill.Parent = Track
+
+    local function SetValue(value)
+        value = math.clamp(value, min, max)
+        value = math.floor(value * 10 + 0.5) / 10
+
+        local alpha = (value - min) / (max - min)
+        Fill.Size = UDim2.fromScale(alpha, 1)
+        Label.Text = name .. ": " .. tostring(value)
+
+        callback(value)
     end
+
+    local dragging = false
+
+    local function Update(input)
+        local alpha = math.clamp(
+            (input.Position.X - Track.AbsolutePosition.X)
+            / Track.AbsoluteSize.X, 0, 1
+        )
+
+        SetValue(min + (max - min) * alpha)
+    end
+
+    Track.MouseButton1Down:Connect(function()
+        dragging = true
+        Update({
+            Position = UIS:GetMouseLocation()
+        })
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            Update(input)
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+
+    SetValue(default)
+end
+
+local function Toggle(name, key, callback)
+    local Button
+
+    local function Refresh()
+        Button.Text = name .. ": " ..
+            (Settings[key] and "ON" or "OFF")
+
+        Button.BackgroundColor3 = Settings[key]
+            and Color3.fromRGB(130, 25, 45)
+            or Color3.fromRGB(35, 35, 44)
+    end
+
+    Button = MakeButton(name, function()
+        Settings[key] = not Settings[key]
+        Refresh()
+
+        if callback then
+            callback(Settings[key])
+        end
+    end)
+
+    Refresh()
+end
+
+-- AIM ASSIST
+
+Toggle("AIM ASSIST", "Aim")
+
+MakeSlider("Aim Smoothness", 1, 30, 8, function(v)
+    Settings.AimSmooth = v
 end)
 
-local function findAuthorizedVisiblePlayer()
-    if player:GetAttribute("AimAssistAllowed") ~= true then
-        return nil
-    end
+MakeSlider("Aim FOV", 20, 500, 180, function(v)
+    Settings.AimFOV = v
+end)
 
-    local bestRoot
-    local bestScreenDistance = math.huge
+local function GetTarget()
+    local closest = nil
+    local distance = Settings.AimFOV
+    local center = Camera.ViewportSize / 2
 
-    for _, other in ipairs(Players:GetPlayers()) do
-        if other ~= player
-            and other:GetAttribute("AimAssistAllowed") == true then
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target ~= Player and target.Character then
+            local char = target.Character
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local part = char:FindFirstChild("Head")
 
-            local character = other.Character
-            local root = character and character:FindFirstChild("HumanoidRootPart")
-            local hum = character and character:FindFirstChildOfClass("Humanoid")
+            local sameTeam = Player.Team ~= nil
+                and target.Team == Player.Team
 
-            if root and hum and hum.Health > 0 then
-                local distance = (root.Position - camera.CFrame.Position).Magnitude
+            if hum and hum.Health > 0 and part and not sameTeam then
+                local screen, visible =
+                    Camera:WorldToViewportPoint(part.Position)
 
-                if distance <= range then
-                    local point, visible = camera:WorldToViewportPoint(root.Position)
+                if visible and screen.Z > 0 then
+                    local dist = (
+                        Vector2.new(screen.X, screen.Y) - center
+                    ).Magnitude
 
-                    if visible and point.Z > 0 then
-                        local center = camera.ViewportSize / 2
-                        local offset = (Vector2.new(point.X, point.Y) - center).Magnitude
-
-                        if offset < bestScreenDistance then
-                            bestScreenDistance = offset
-                            bestRoot = root
-                        end
+                    if dist < distance then
+                        distance = dist
+                        closest = part
                     end
                 end
             end
         end
     end
 
-    return bestRoot
+    return closest
 end
 
-RunService.RenderStepped:Connect(function()
-    if not enabled then return end
+-- SPINBOT
 
-    local target = findAuthorizedVisiblePlayer()
-    if not target then return end
+Toggle("SPINBOT", "Spin")
 
-    local current = camera.CFrame
-    local desired = CFrame.lookAt(current.Position, target.Position)
-
-    local alpha = math.clamp((101 - smoothness) / 100, 0.01, 1)
-    camera.CFrame = current:Lerp(desired, alpha)
+MakeSlider("Spin Speed", 1, 50, 15, function(v)
+    Settings.SpinSpeed = v
 end)
 
--- Your server-side training arena must authorize players
--- through a trusted server-controlled join process.
-print("LUNYX AIM ASSIST CLIENT LOADED")
+-- FLIGHT
+
+local FlightVelocity
+local FlightGyro
+
+local function StopFlight()
+    if FlightVelocity then
+        FlightVelocity:Destroy()
+        FlightVelocity = nil
+    end
+
+    if FlightGyro then
+        FlightGyro:Destroy()
+        FlightGyro = nil
+    end
+end
+
+local function StartFlight()
+    if not Root then return end
+
+    StopFlight()
+
+    FlightVelocity = Instance.new("BodyVelocity")
+    FlightVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    FlightVelocity.Velocity = Vector3.zero
+    FlightVelocity.Parent = Root
+
+    FlightGyro = Instance.new("BodyGyro")
+    FlightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    FlightGyro.P = 9000
+    FlightGyro.Parent = Root
+end
+
+Toggle("FLIGHT", "Flight", function(enabled)
+    if enabled then
+        StartFlight()
+    else
+        StopFlight()
+    end
+end)
+
+MakeSlider("Flight Speed", 10, 200, 65, function(v)
+    Settings.FlightSpeed = v
+end)
+
+-- SPEED
+
+Toggle("SPEED", "Speed", function(enabled)
+    if Humanoid then
+        Humanoid.WalkSpeed = enabled and Settings.WalkSpeed or 16
+    end
+end)
+
+MakeSlider("Walk Speed", 16, 150, 40, function(v)
+    Settings.WalkSpeed = v
+
+    if Settings.Speed and Humanoid then
+        Humanoid.WalkSpeed = v
+    end
+end)
+
+-- NOCLIP
+
+Toggle("NOCLIP", "Noclip")
+
+-- MAIN UPDATE LOOP
+
+RunService.RenderStepped:Connect(function(dt)
+    if not Character or not Humanoid or not Root then
+        return
+    end
+
+    -- Aim assist
+    if Settings.Aim then
+        local target = GetTarget()
+
+        if target then
+            local desired = CFrame.lookAt(
+                Camera.CFrame.Position,
+                target.Position
+            )
+
+            local alpha = 1 - math.exp(-Settings.AimSmooth * dt)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+        end
+    end
+
+    -- Spinbot
+    if Settings.Spin then
+        Root.CFrame = Root.CFrame * CFrame.Angles(
+            0,
+            math.rad(Settings.SpinSpeed * 10) * dt,
+            0
+        )
+    end
+
+    -- Flight movement
+    if Settings.Flight and FlightVelocity and FlightGyro then
+        local move = Vector3.zero
+
+        if UIS:IsKeyDown(Enum.KeyCode.W) then
+            move += Camera.CFrame.LookVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.S) then
+            move -= Camera.CFrame.LookVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.D) then
+            move += Camera.CFrame.RightVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.A) then
+            move -= Camera.CFrame.RightVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then
+            move += Vector3.yAxis
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+            move -= Vector3.yAxis
+        end
+
+        FlightVelocity.Velocity =
+            move.Magnitude > 0
+            and move.Unit * Settings.FlightSpeed
+            or Vector3.zero
+
+        FlightGyro.CFrame = Camera.CFrame
+    end
+
+    -- Noclip
+    if Settings.Noclip then
+        for _, part in ipairs(Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+-- RESET ON RESPAWN
+
+Player.CharacterAdded:Connect(function(char)
+    StopFlight()
+
+    Settings.Flight = false
+    Settings.Noclip = false
+    Settings.Speed = false
+    Settings.Spin = false
+
+    task.wait(0.2)
+
+    UpdateCharacter(char)
+end)
+
+-- DRAGGABLE GUI
+
+local dragging = false
+local dragStart, startPosition
+
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPosition = Main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+
+        Main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+-- GUI OPEN/CLOSE: RIGHT SHIFT
+
+UIS.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+print("[LUNYX] Rage GUI loaded successfully.")
