@@ -1,0 +1,619 @@
+-- CART3R.JAILBREAK :: Cherry Blossom FOV / Shader / Bloom Controller v2
+-- Place in StarterPlayerScripts as a LocalScript, or run via executor.
+-- RightShift = minimize/expand · FOV up to 300° · real shader stack · real bloom
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    FOV_MIN = 70,
+    FOV_MAX = 300,
+    FOV_DEFAULT = 70,
+
+    BLOOM_MIN = 0,
+    BLOOM_MAX = 3.0,
+    BLOOM_DEFAULT = 0.4,
+
+    SHADER_MIN = 0,
+    SHADER_MAX = 1.0,
+    SHADER_DEFAULT = 0.0,
+}
+
+local State = {
+    fov = CONFIG.FOV_DEFAULT,
+    bloom = CONFIG.BLOOM_DEFAULT,
+    shader = CONFIG.SHADER_DEFAULT,
+    enabled = true,
+}
+
+-- ============================================================
+-- POST-PROCESSING STACK
+-- ============================================================
+local bloom = Instance.new("BloomEffect")
+bloom.Name = "CB_Bloom"
+bloom.Intensity = State.bloom
+bloom.Size = 28
+bloom.Threshold = 0.85
+bloom.Parent = Lighting
+
+local colorCorrection = Instance.new("ColorCorrectionEffect")
+colorCorrection.Name = "CB_ColorCorrection"
+colorCorrection.Brightness = 0
+colorCorrection.Contrast = 0
+colorCorrection.Saturation = 0
+colorCorrection.TintColor = Color3.fromRGB(255, 235, 240)
+colorCorrection.Parent = Lighting
+
+local blur = Instance.new("BlurEffect")
+blur.Name = "CB_Blur"
+blur.Size = 0
+blur.Enabled = false
+blur.Parent = Lighting
+
+local sunRays = Instance.new("SunRaysEffect")
+sunRays.Name = "CB_SunRays"
+sunRays.Intensity = 0
+sunRays.Spread = 0.6
+sunRays.Enabled = false
+sunRays.Parent = Lighting
+
+local depthOfField = Instance.new("DepthOfFieldEffect")
+depthOfField.Name = "CB_DepthOfField"
+depthOfField.NearIntensity = 0
+depthOfField.FarIntensity = 0
+depthOfField.FocusDistance = 20
+depthOfField.InFocusRadius = 20
+depthOfField.Enabled = false
+depthOfField.Parent = Lighting
+
+-- ============================================================
+-- APPLY FUNCTIONS
+-- ============================================================
+local function applyFOV()
+    if camera then
+        camera.FieldOfView = State.fov
+    end
+end
+
+local function applyBloom(v)
+    State.bloom = v
+    bloom.Intensity = v
+    bloom.Enabled = v > 0.001
+    if v > 0.001 then
+        bloom.Size = 20 + v * 8
+        bloom.Threshold = math.clamp(1.0 - v * 0.18, 0.2, 1.0)
+    end
+end
+
+local function applyShader(v)
+    State.shader = v
+    -- Color grading: saturation, contrast, brightness, warm cherry tint
+    colorCorrection.Saturation = 1 + v * 0.55
+    colorCorrection.Contrast   = 1 + v * 0.35
+    colorCorrection.Brightness = v * 0.06
+    colorCorrection.TintColor = Color3.fromRGB(
+        255,
+        math.floor(235 - v * 45),
+        math.floor(240 - v * 65)
+    )
+
+    -- Blur
+    blur.Size = v * 22
+    blur.Enabled = v > 0.001
+
+    -- Sun rays
+    sunRays.Intensity = v * 0.45
+    sunRays.Spread = 0.55 + v * 0.25
+    sunRays.Enabled = v > 0.001
+
+    -- Depth of field
+    depthOfField.NearIntensity = v * 0.35
+    depthOfField.FarIntensity = v * 0.5
+    depthOfField.Enabled = v > 0.001
+end
+
+-- ============================================================
+-- THEME
+-- ============================================================
+local Theme = {
+    bg          = Color3.fromRGB(26, 14, 20),
+    panel       = Color3.fromRGB(40, 22, 30),
+    panelLight  = Color3.fromRGB(62, 34, 46),
+    accent      = Color3.fromRGB(255, 150, 190),
+    accentDark  = Color3.fromRGB(200, 90, 140),
+    text        = Color3.fromRGB(255, 238, 244),
+    textDim     = Color3.fromRGB(190, 150, 165),
+    track       = Color3.fromRGB(72, 42, 56),
+    fill        = Color3.fromRGB(255, 130, 180),
+    petal       = Color3.fromRGB(255, 185, 215),
+    petalLight  = Color3.fromRGB(255, 210, 230),
+}
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CherryBlossomFOV"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Backdrop glow (outside main, so it can bleed)
+local glow = Instance.new("ImageLabel")
+glow.Name = "Glow"
+glow.Size = UDim2.new(1, 80, 1, 80)
+glow.Position = UDim2.new(0, -40, 0, -40)
+glow.BackgroundTransparency = 1
+glow.Image = "rbxassetid://5028857084"
+glow.ImageColor3 = Theme.accent
+glow.ImageTransparency = 0.72
+glow.ScaleType = Enum.ScaleType.Slice
+glow.SliceCenter = Rect.new(24, 24, 276, 276)
+glow.Parent = screenGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 340, 0, 520)
+main.Position = UDim2.new(0.5, -170, 0.5, -260)
+main.BackgroundColor3 = Theme.bg
+main.BackgroundTransparency = 0.04
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = true
+main.Draggable = true
+main.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 20)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Theme.accent
+mainStroke.Thickness = 1.5
+mainStroke.Transparency = 0.2
+mainStroke.Parent = main
+
+-- Petals container (clipped)
+local petalClip = Instance.new("Frame")
+petalClip.Size = UDim2.new(1, 0, 1, 0)
+petalClip.BackgroundTransparency = 1
+petalClip.ClipsDescendants = true
+petalClip.ZIndex = 0
+petalClip.Parent = main
+
+local petalCorner = Instance.new("UICorner")
+petalCorner.CornerRadius = UDim.new(0, 20)
+petalCorner.Parent = petalClip
+
+-- Header
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 64)
+header.BackgroundColor3 = Theme.panel
+header.BorderSizePixel = 0
+header.ZIndex = 2
+header.Parent = main
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 20)
+headerCorner.Parent = header
+
+local headerFix = Instance.new("Frame")
+headerFix.Size = UDim2.new(1, 0, 0, 20)
+headerFix.Position = UDim2.new(0, 0, 1, -20)
+headerFix.BackgroundColor3 = Theme.panel
+headerFix.BorderSizePixel = 0
+headerFix.ZIndex = 2
+headerFix.Parent = header
+
+-- Sakura icon
+local sakura = Instance.new("TextLabel")
+sakura.Size = UDim2.new(0, 34, 0, 34)
+sakura.Position = UDim2.new(0, 14, 0, 15)
+sakura.BackgroundColor3 = Theme.accentDark
+sakura.Text = "✿"
+sakura.TextColor3 = Theme.text
+sakura.Font = Enum.Font.GothamBold
+sakura.TextSize = 20
+sakura.ZIndex = 3
+sakura.Parent = header
+
+local sakuraCorner = Instance.new("UICorner")
+sakuraCorner.CornerRadius = UDim.new(0, 12)
+sakuraCorner.Parent = sakura
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -140, 0, 22)
+title.Position = UDim2.new(0, 58, 0, 14)
+title.BackgroundTransparency = 1
+title.Text = "Cherry Blossom FOV"
+title.TextColor3 = Theme.accent
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.ZIndex = 3
+title.Parent = header
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(1, -140, 0, 16)
+subtitle.Position = UDim2.new(0, 58, 0, 36)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "fov · shaders · bloom"
+subtitle.TextColor3 = Theme.textDim
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = 11
+subtitle.ZIndex = 3
+subtitle.Parent = header
+
+-- Minimize button
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 30, 0, 30)
+minBtn.Position = UDim2.new(1, -74, 0, 17)
+minBtn.BackgroundColor3 = Theme.panelLight
+minBtn.Text = "—"
+minBtn.TextColor3 = Theme.text
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.AutoButtonColor = false
+minBtn.ZIndex = 3
+minBtn.Parent = header
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 10)
+minCorner.Parent = minBtn
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -40, 0, 17)
+closeBtn.BackgroundColor3 = Theme.panelLight
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Theme.text
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 3
+closeBtn.Parent = header
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 10)
+closeCorner.Parent = closeBtn
+
+-- Content
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -36, 1, -80)
+content.Position = UDim2.new(0, 18, 0, 74)
+content.BackgroundTransparency = 1
+content.ZIndex = 2
+content.Parent = main
+
+local contentLayout = Instance.new("UIListLayout")
+contentLayout.Padding = UDim.new(0, 16)
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.Parent = content
+
+-- ============================================================
+-- SLIDER
+-- ============================================================
+local function createSlider(parent, layoutOrder, labelText, minVal, maxVal, defaultVal, suffix, onChange, decimals)
+    decimals = decimals or 0
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 64)
+    container.BackgroundTransparency = 1
+    container.LayoutOrder = layoutOrder
+    container.Parent = parent
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.65, 0, 0, 18)
+    label.Position = UDim2.new(0, 2, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Theme.text
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = 13
+    label.Parent = container
+
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Size = UDim2.new(0.35, -2, 0, 18)
+    valueLabel.Position = UDim2.new(0.65, 0, 0, 0)
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.Text = string.format("%." .. decimals .. "f", defaultVal) .. (suffix or "")
+    valueLabel.TextColor3 = Theme.accent
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.Font = Enum.Font.GothamBold
+    valueLabel.TextSize = 13
+    valueLabel.Parent = container
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, 0, 0, 12)
+    track.Position = UDim2.new(0, 0, 0, 34)
+    track.BackgroundColor3 = Theme.track
+    track.BorderSizePixel = 0
+    track.Parent = container
+
+    local trackCorner = Instance.new("UICorner")
+    trackCorner.CornerRadius = UDim.new(1, 0)
+    trackCorner.Parent = track
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = Theme.fill
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+
+    local fillCorner = Instance.new("UICorner")
+    fillCorner.CornerRadius = UDim.new(1, 0)
+    fillCorner.Parent = fill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 20, 0, 20)
+    knob.Position = UDim2.new(0, -10, 0.5, -10)
+    knob.BackgroundColor3 = Theme.accent
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 2
+    knob.Parent = track
+
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(1, 0)
+    knobCorner.Parent = knob
+
+    local knobStroke = Instance.new("UIStroke")
+    knobStroke.Color = Theme.text
+    knobStroke.Thickness = 1.5
+    knobStroke.Transparency = 0.25
+    knobStroke.Parent = knob
+
+    local dragging = false
+
+    local function setVisual(value)
+        local alpha = math.clamp((value - minVal) / (maxVal - minVal), 0, 1)
+        fill.Size = UDim2.new(alpha, 0, 1, 0)
+        knob.Position = UDim2.new(alpha, -10, 0.5, -10)
+        valueLabel.Text = string.format("%." .. decimals .. "f", value) .. (suffix or "")
+    end
+
+    local function updateFromX(x)
+        local trackPos = track.AbsolutePosition.X
+        local trackSize = track.AbsoluteSize.X
+        local alpha = math.clamp((x - trackPos) / trackSize, 0, 1)
+        local value = minVal + (maxVal - minVal) * alpha
+        setVisual(value)
+        onChange(value)
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            updateFromX(input.Position.X)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromX(input.Position.X)
+        end
+    end)
+
+    setVisual(defaultVal)
+    return container, function(v)
+        setVisual(v)
+        onChange(v)
+    end
+end
+
+-- ============================================================
+-- SLIDERS
+-- ============================================================
+local _, setFOV = createSlider(
+    content, 1, "Field of View", CONFIG.FOV_MIN, CONFIG.FOV_MAX, State.fov, "°",
+    function(v)
+        State.fov = math.floor(v)
+        applyFOV()
+    end, 0
+)
+
+local _, setBloom = createSlider(
+    content, 2, "Bloom Intensity", CONFIG.BLOOM_MIN, CONFIG.BLOOM_MAX, State.bloom, "",
+    function(v)
+        applyBloom(v)
+    end, 2
+)
+
+local _, setShader = createSlider(
+    content, 3, "Shader Strength", CONFIG.SHADER_MIN, CONFIG.SHADER_MAX, State.shader, "",
+    function(v)
+        applyShader(v)
+    end, 2
+)
+
+-- ============================================================
+-- RESET
+-- ============================================================
+local resetBtn = Instance.new("TextButton")
+resetBtn.Size = UDim2.new(1, 0, 0, 40)
+resetBtn.BackgroundColor3 = Theme.panelLight
+resetBtn.Text = "↺  Reset to Defaults"
+resetBtn.TextColor3 = Theme.text
+resetBtn.Font = Enum.Font.GothamMedium
+resetBtn.TextSize = 13
+resetBtn.AutoButtonColor = false
+resetBtn.LayoutOrder = 4
+resetBtn.Parent = content
+
+local resetCorner = Instance.new("UICorner")
+resetCorner.CornerRadius = UDim.new(0, 12)
+resetCorner.Parent = resetBtn
+
+local resetStroke = Instance.new("UIStroke")
+resetStroke.Color = Theme.accentDark
+resetStroke.Thickness = 1
+resetStroke.Transparency = 0.4
+resetStroke.Parent = resetBtn
+
+resetBtn.MouseEnter:Connect(function()
+    TweenService:Create(resetBtn, TweenInfo.new(0.15), { BackgroundColor3 = Theme.accentDark }):Play()
+end)
+resetBtn.MouseLeave:Connect(function()
+    TweenService:Create(resetBtn, TweenInfo.new(0.15), { BackgroundColor3 = Theme.panelLight }):Play()
+end)
+
+resetBtn.MouseButton1Click:Connect(function()
+    setFOV(CONFIG.FOV_DEFAULT)
+    setBloom(CONFIG.BLOOM_DEFAULT)
+    setShader(CONFIG.SHADER_DEFAULT)
+end)
+
+-- ============================================================
+-- PETALS
+-- ============================================================
+local function spawnPetal()
+    local petal = Instance.new("Frame")
+    local w = math.random(7, 13)
+    local h = math.random(5, 8)
+    petal.Size = UDim2.new(0, w, 0, h)
+    petal.BackgroundColor3 = (math.random() > 0.5) and Theme.petal or Theme.petalLight
+    petal.BackgroundTransparency = math.random(45, 78) / 100
+    petal.BorderSizePixel = 0
+    petal.Position = UDim2.new(math.random() * 1.1 - 0.05, 0, -0.08, 0)
+    petal.Rotation = math.random(0, 360)
+    petal.ZIndex = 1
+    petal.Parent = petalClip
+
+    local petalCorner = Instance.new("UICorner")
+    petalCorner.CornerRadius = UDim.new(1, 0)
+    petalCorner.Parent = petal
+
+    local duration = math.random(6, 11)
+    local drift = math.random(-35, 35) / 100
+    local spin = math.random(-220, 220)
+
+    local tween = TweenService:Create(petal, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+        Position = UDim2.new(petal.Position.X.Scale + drift, 0, 1.1, 0),
+        Rotation = petal.Rotation + spin,
+        BackgroundTransparency = 1,
+    })
+    tween:Play()
+    tween.Completed:Connect(function()
+        petal:Destroy()
+    end)
+end
+
+task.spawn(function()
+    while main.Parent do
+        if State.enabled then
+            spawnPetal()
+        end
+        task.wait(math.random(18, 42) / 100)
+    end
+end)
+
+-- ============================================================
+-- BUTTON INTERACTIONS
+-- ============================================================
+local function addHover(btn, hoverColor, normalColor)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = hoverColor }):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = normalColor }):Play()
+    end)
+end
+addHover(minBtn, Theme.accentDark, Theme.panelLight)
+addHover(closeBtn, Theme.accentDark, Theme.panelLight)
+
+local minimized = false
+local function setMinimized(v)
+    minimized = v
+    TweenService:Create(main, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = v and UDim2.new(0, 340, 0, 64) or UDim2.new(0, 340, 0, 520)
+    }):Play()
+    content.Visible = not v
+    glow.Visible = true
+end
+
+minBtn.MouseButton1Click:Connect(function()
+    setMinimized(not minimized)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    State.enabled = false
+    screenGui.Enabled = false
+end)
+
+-- ============================================================
+-- CAMERA FOV LOCK (works past 100°, survives respawns)
+-- ============================================================
+local function bindCamera(cam)
+    camera = cam
+    applyFOV()
+end
+bindCamera(workspace.CurrentCamera)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    bindCamera(workspace.CurrentCamera)
+end)
+
+RunService.RenderStepped:Connect(function()
+    if State.enabled and camera then
+        camera.FieldOfView = State.fov
+    end
+end)
+
+-- ============================================================
+-- TOGGLE (RightShift)
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        screenGui.Enabled = not screenGui.Enabled
+        State.enabled = screenGui.Enabled
+        if State.enabled then
+            applyFOV()
+            applyBloom(State.bloom)
+            applyShader(State.shader)
+        else
+            bloom.Enabled = false
+            blur.Enabled = false
+            sunRays.Enabled = false
+            depthOfField.Enabled = false
+            colorCorrection.Saturation = 0
+            colorCorrection.Contrast = 0
+            colorCorrection.Brightness = 0
+            colorCorrection.TintColor = Color3.fromRGB(255, 255, 255)
+        end
+    end
+end)
+
+-- ============================================================
+-- CLEANUP
+-- ============================================================
+screenGui.Destroying:Connect(function()
+    bloom:Destroy()
+    colorCorrection:Destroy()
+    blur:Destroy()
+    sunRays:Destroy()
+    depthOfField:Destroy()
+end)
+
+-- ============================================================
+-- INIT
+-- ============================================================
+applyFOV()
+applyBloom(State.bloom)
+applyShader(State.shader)
