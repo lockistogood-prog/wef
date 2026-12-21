@@ -1,11 +1,13 @@
--- CART3R.JAILBREAK : VENOM SWING CONTROLLER FE v4.1 — FIXED
+-- CART3R.JAILBREAK : VENOM SWING CONTROLLER FE v4 — CINEMATIC
 -- LocalScript -> StarterPlayer > StarterPlayerScripts
+-- Fully client-sided (FE-safe)
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 
 local player = Players.LocalPlayer
 local character, humanoid, rootPart
@@ -14,10 +16,12 @@ local character, humanoid, rootPart
 -- CONFIG
 ------------------------------------------------------------
 local CFG = {
+	-- Binds (defaults, overridden by saved picker)
 	BindSwing = Enum.KeyCode.E,
 	BindZip   = Enum.KeyCode.Q,
 	BindLeap  = Enum.KeyCode.R,
 
+	-- Swing
 	WebRange        = 300,
 	RopeMinLength   = 16,
 	RopeMaxLength   = 240,
@@ -31,23 +35,23 @@ local CFG = {
 	AirControl      = 48,
 	ZipSpeed        = 300,
 
-	LeapPower       = 260,
-	LeapForward     = 190,
+	-- Venom Leap
+	LeapPower       = 260,          -- upward launch
+	LeapForward     = 190,          -- forward push
 	LeapCooldown    = 2.2,
+	LeapChargeTime  = 0.15,
 
+	-- Visuals
 	WebColor        = Color3.fromRGB(0, 0, 0),
 	WebCoreColor    = Color3.fromRGB(30, 30, 30),
 	WebRimColor     = Color3.fromRGB(70, 70, 70),
+	VenomAccent     = Color3.fromRGB(255, 255, 255),
 }
 
 ------------------------------------------------------------
 -- STATE
 ------------------------------------------------------------
-local swinging = false
-local anchorPos = nil
-local ropeLength = 0
-local swingStart = 0
-local lastShot = 0
+local swinging, anchorPos, ropeLength, swingStart, lastShot
 local webBeam, webBeamRim, webBall, webCore, webLight
 local anchorAttach, handAttach
 local swingSide = 1
@@ -58,13 +62,10 @@ local leapReadyAt = 0
 ------------------------------------------------------------
 local function bind(char)
 	character = char
-	humanoid = char:WaitForChild("Humanoid")
-	rootPart = char:WaitForChild("HumanoidRootPart")
+	humanoid  = char:WaitForChild("Humanoid")
+	rootPart  = char:WaitForChild("HumanoidRootPart")
 end
-
-if player.Character then
-	task.spawn(bind, player.Character)
-end
+if player.Character then bind(player.Character) end
 player.CharacterAdded:Connect(bind)
 
 ------------------------------------------------------------
@@ -98,17 +99,16 @@ end
 -- WEB VISUALS
 ------------------------------------------------------------
 local function cleanupWeb()
-	if webBeam then webBeam:Destroy() webBeam = nil end
-	if webBeamRim then webBeamRim:Destroy() webBeamRim = nil end
-	if webBall then webBall:Destroy() webBall = nil end
-	if webCore then webCore:Destroy() webCore = nil end
-	if webLight then webLight:Destroy() webLight = nil end
+	for _, obj in ipairs({webBeam, webBeamRim, webBall, webCore, webLight}) do
+		if obj then obj:Destroy() end
+	end
 	if anchorAttach and anchorAttach.Parent then anchorAttach:Destroy() end
 	if handAttach and handAttach.Parent then handAttach:Destroy() end
+	webBeam, webBeamRim, webBall, webCore, webLight = nil,nil,nil,nil,nil
 	anchorAttach, handAttach = nil, nil
 end
 
-local function makeBeam(name, c0, c1, w0, w1, trans, emission, a0, a1)
+local function makeBeam(name, c0, c1, w0, w1, trans, emission)
 	local b = Instance.new("Beam")
 	b.Name = name
 	b.Color = ColorSequence.new({
@@ -116,14 +116,14 @@ local function makeBeam(name, c0, c1, w0, w1, trans, emission, a0, a1)
 		ColorSequenceKeypoint.new(0.5, c1),
 		ColorSequenceKeypoint.new(1, c0),
 	})
-	b.Transparency = trans
+	b.Transparency = NumberSequence.new(trans)
 	b.Width0 = 0.1
 	b.Width1 = 0.05
 	b.FaceCamera = true
 	b.LightEmission = emission
 	b.LightInfluence = 0.6
-	b.Attachment0 = a0
-	b.Attachment1 = a1
+	b.Attachment0 = handAttach
+	b.Attachment1 = anchorAttach
 	b.Parent = rootPart
 	TweenService:Create(b, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Width0 = w0, Width1 = w1
@@ -136,35 +136,30 @@ local function shootWeb(targetPos)
 	if not rootPart then return end
 
 	handAttach = Instance.new("Attachment")
-	handAttach.Name = "VenomHand"
 	handAttach.Position = Vector3.new(1.4, 0.4, 0)
 	handAttach.Parent = rootPart
 
 	anchorAttach = Instance.new("Attachment")
-	anchorAttach.Name = "VenomAnchor"
 	anchorAttach.WorldPosition = targetPos
 	anchorAttach.Parent = Workspace.Terrain
 
-	webBeamRim = makeBeam(
-		"VenomRim",
+	-- outer glow / rim
+	webBeamRim = makeBeam("VenomRim",
 		Color3.fromRGB(55,55,55), CFG.WebRimColor,
 		2.2, 0.9,
-		NumberSequence.new(0.55), 0.0,
-		handAttach, anchorAttach
-	)
+		NumberSequence.new(0.55), 0.0)
 
-	webBeam = makeBeam(
-		"VenomCore",
+	-- core black beam
+	webBeam = makeBeam("VenomCore",
 		CFG.WebColor, CFG.WebCoreColor,
 		1.5, 0.55,
 		NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0.0),
 			NumberSequenceKeypoint.new(0.5, 0.08),
 			NumberSequenceKeypoint.new(1, 0.0),
-		}), 0.1,
-		handAttach, anchorAttach
-	)
+		}), 0.1)
 
+	-- pulsing anchor orb
 	webBall = Instance.new("Part")
 	webBall.Shape = Enum.PartType.Ball
 	webBall.Size = Vector3.new(2.6, 2.6, 2.6)
@@ -179,7 +174,7 @@ local function shootWeb(targetPos)
 
 	webCore = Instance.new("Part")
 	webCore.Shape = Enum.PartType.Ball
-	webCore.Size = Vector3.new(1.3, 1.3, 1.3)
+	webCore.Size = Vector3.new(1.3,1.3,1.3)
 	webCore.Material = Enum.Material.SmoothPlastic
 	webCore.Color = CFG.WebCoreColor
 	webCore.Anchored = true
@@ -216,10 +211,7 @@ local function attachSwing()
 	local inAir = (st == Enum.HumanoidStateType.Freefall
 		or st == Enum.HumanoidStateType.Jumping
 		or st == Enum.HumanoidStateType.FallingDown)
-	if not inAir then
-		notify("AIRBORNE ONLY — jump first")
-		return
-	end
+	if not inAir then notify("AIRBORNE ONLY — jump first") return end
 
 	if os.clock() - lastShot < 0.22 then return end
 	lastShot = os.clock()
@@ -229,10 +221,10 @@ local function attachSwing()
 		+ look * (CFG.WebRange * 0.66)
 		+ Vector3.new(0, CFG.WebRange * 0.50, 0)
 
-	anchorPos = anchor
+	anchorPos  = anchor
 	ropeLength = math.clamp((anchorPos - rootPart.Position).Magnitude, CFG.RopeMinLength, CFG.RopeMaxLength)
 	swingStart = os.clock()
-	swingSide = (math.random() > 0.5) and 1 or -1
+	swingSide  = (math.random() > 0.5) and 1 or -1
 
 	shootWeb(anchorPos)
 
@@ -253,7 +245,6 @@ end
 local function venomLeap()
 	if not character or not humanoid or not rootPart then return end
 	if humanoid.Health <= 0 then return end
-
 	if os.clock() < leapReadyAt then
 		notify(string.format("LEAP READY IN %.1fs", leapReadyAt - os.clock()))
 		return
@@ -262,17 +253,15 @@ local function venomLeap()
 
 	local look = rootPart.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
-	if flat.Magnitude < 0.05 then
-		flat = Vector3.new(0, 0, -1)
-	else
-		flat = flat.Unit
-	end
+	if flat.Magnitude < 0.05 then flat = Vector3.new(0,0,-1) else flat = flat.Unit end
 
-	local v = rootPart.AssemblyLinearVelocity
-	rootPart.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
-		+ Vector3.new(0, CFG.LeapPower, 0)
-		+ flat * CFG.LeapForward
+	rootPart.AssemblyLinearVelocity = Vector3.new(
+		rootPart.AssemblyLinearVelocity.X,
+		0,
+		rootPart.AssemblyLinearVelocity.Z
+	) + Vector3.new(0, CFG.LeapPower, 0) + flat * CFG.LeapForward
 
+	-- venom burst ring
 	local ring = Instance.new("Part")
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Size = Vector3.new(0.35, 3, 3)
@@ -281,19 +270,8 @@ local function venomLeap()
 	ring.Anchored = true
 	ring.CanCollide = false
 	ring.CastShadow = false
-	ring.CFrame = CFrame.new(rootPart.Position - Vector3.new(0, 2.8, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.CFrame = CFrame.new(rootPart.Position - Vector3.new(0, 2.8, 0)) * CFrame.Angles(0,0,math.rad(90))
 	ring.Parent = Workspace
-
-	local pe = Instance.new("ParticleEmitter")
-	pe.Color = ColorSequence.new(CFG.WebColor, CFG.WebCoreColor)
-	pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 0)})
-	pe.Transparency = NumberSequence.new(0.1)
-	pe.Lifetime = NumberRange.new(0.35, 0.7)
-	pe.Speed = NumberRange.new(20, 40)
-	pe.SpreadAngle = Vector2.new(180, 180)
-	pe.Rate = 0
-	pe.Parent = ring
-	pe:Emit(40)
 
 	local t1 = TweenService:Create(ring, TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 		Size = Vector3.new(0.35, 16, 16),
@@ -302,16 +280,22 @@ local function venomLeap()
 	t1:Play()
 	t1.Completed:Connect(function() ring:Destroy() end)
 
-	local ring2 = Instance.new("Part")
-	ring2.Shape = Enum.PartType.Cylinder
+	-- black particle burst
+	local pe = Instance.new("ParticleEmitter")
+	pe.Parent = ring
+	pe.Color = ColorSequence.new(CFG.WebColor, CFG.WebCoreColor)
+	pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 0)})
+	pe.Transparency = NumberSequence.new(0.1)
+	pe.Lifetime = NumberRange.new(0.35, 0.7)
+	pe.Speed = NumberRange.new(20, 40)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Rate = 0
+	pe:Emit(40)
+
+	-- second rim ring
+	local ring2 = ring:Clone()
 	ring2.Size = Vector3.new(0.25, 1.5, 1.5)
-	ring2.Material = Enum.Material.Neon
-	ring2.Color = CFG.WebColor
-	ring2.Anchored = true
-	ring2.CanCollide = false
-	ring2.CastShadow = false
 	ring2.Transparency = 0.4
-	ring2.CFrame = ring.CFrame
 	ring2.Parent = Workspace
 	local t2 = TweenService:Create(ring2, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 		Size = Vector3.new(0.25, 24, 24),
@@ -320,6 +304,7 @@ local function venomLeap()
 	t2:Play()
 	t2.Completed:Connect(function() ring2:Destroy() end)
 
+	-- camera FOV kick
 	local cam = Workspace.CurrentCamera
 	if cam then
 		local baseFov = cam.FieldOfView
@@ -339,7 +324,6 @@ RunService.RenderStepped:Connect(function(dt)
 	if not swinging or not rootPart or not humanoid then return end
 	if humanoid.Health <= 0 then releaseSwing(false) return end
 	if os.clock() - swingStart > CFG.SwingTimeout then releaseSwing(true) return end
-	if not anchorPos then releaseSwing(false) return end
 
 	local toAnchor = anchorPos - rootPart.Position
 	local dist = toAnchor.Magnitude
@@ -395,7 +379,7 @@ RunService.Stepped:Connect(function(_, dt)
 	local twist = math.cos(t * 6) * 0.18 * swingSide
 
 	local rj = joints["Right Shoulder"] or joints["RightShoulder"]
-	local lj = joints["Left Shoulder"] or joints["LeftShoulder"]
+	local lj = joints["Left Shoulder"]  or joints["LeftShoulder"]
 	local tj = joints["RootJoint"] or joints["Waist"]
 
 	if rj then
@@ -411,6 +395,29 @@ RunService.Stepped:Connect(function(_, dt)
 		local base = originalC0[tj] or tj.C0
 		tj.C0 = base * CFrame.Angles(math.rad(-20) + sway * 0.3, math.rad(twist * 95), math.rad(twist * 45))
 	end
+end)
+
+------------------------------------------------------------
+-- KEYBIND PERSISTENCE
+------------------------------------------------------------
+local KEY_NAMES = {
+	"E","Q","R","F","G","H","T","V","B","C","X","Z",
+	"One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Zero",
+	"Tab","CapsLock","LeftShift","RightShift","LeftControl","RightControl",
+	"LeftAlt","RightAlt","Space","Backquote","Minus","Equals","BracketLeft","BracketRight",
+	"Semicolon","Apostrophe","Comma","Period","Slash","Backslash",
+}
+local function keyToEnum(name)
+	if not name then return Enum.KeyCode.E end
+	return Enum.KeyCode[name] or Enum.KeyCode.E
+end
+
+local saved = {}
+pcall(function()
+	local ok, data = pcall(function()
+		return player:GetAttribute("VenomBinds")
+	end)
+	-- keep simple: session-only binds (FE safe, no external storage)
 end)
 
 ------------------------------------------------------------
@@ -431,6 +438,7 @@ panel.BackgroundColor3 = Color3.fromRGB(6, 6, 6)
 panel.BackgroundTransparency = 0.03
 panel.BorderSizePixel = 0
 panel.Active = true
+panel.Draggable = true
 panel.Parent = gui
 
 local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 18); pc.Parent = panel
@@ -443,31 +451,11 @@ pg.Color = ColorSequence.new({
 })
 pg.Rotation = 90; pg.Parent = panel
 
--- custom drag (touch + mouse safe)
-local dragging, dragStart, startPos = false, nil, nil
-panel.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPos = panel.Position
-		input.Changed:Connect(function()
-			if input.UserInputState == Enum.UserInputState.End then
-				dragging = false
-			end
-		end)
-	end
-end)
-UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-		or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - dragStart
-		panel.Position = UDim2.new(
-			startPos.X.Scale, startPos.X.Offset + delta.X,
-			startPos.Y.Scale, startPos.Y.Offset + delta.Y
-		)
-	end
-end)
+-- header
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 46)
+header.BackgroundTransparency = 1
+header.Parent = panel
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -32, 0, 26)
@@ -484,13 +472,14 @@ local sub = Instance.new("TextLabel")
 sub.Size = UDim2.new(1, -32, 0, 16)
 sub.Position = UDim2.new(0, 16, 0, 36)
 sub.BackgroundTransparency = 1
-sub.Text = "FE CLIENT-SIDE · SYMBIOTE PHYSICS v4.1"
+sub.Text = "FE CLIENT-SIDE · SYMBIOTE PHYSICS v4"
 sub.Font = Enum.Font.Code
 sub.TextSize = 10
 sub.TextColor3 = Color3.fromRGB(150,150,150)
 sub.TextXAlignment = Enum.TextXAlignment.Left
 sub.Parent = panel
 
+-- drag hint
 local dragHint = Instance.new("TextLabel")
 dragHint.Size = UDim2.new(0, 40, 0, 18)
 dragHint.Position = UDim2.new(1, -56, 0, 14)
@@ -501,6 +490,7 @@ dragHint.TextSize = 14
 dragHint.TextColor3 = Color3.fromRGB(120,120,120)
 dragHint.Parent = panel
 
+-- stats
 local function stat(y, label)
 	local l = Instance.new("TextLabel")
 	l.Size = UDim2.new(0.42, -16, 0, 24)
@@ -531,6 +521,7 @@ local speedVal = stat(90, "SPEED")
 local ropeVal  = stat(116, "ROPE")
 local leapVal  = stat(142, "LEAP")
 
+-- keybind rows
 local kbFrame = Instance.new("Frame")
 kbFrame.Size = UDim2.new(1, -32, 0, 34)
 kbFrame.Position = UDim2.new(0, 16, 0, 172)
@@ -541,10 +532,10 @@ kbFrame.Parent = panel
 Instance.new("UICorner", kbFrame).CornerRadius = UDim.new(0, 10)
 
 local kbLabel = Instance.new("TextLabel")
-kbLabel.Size = UDim2.new(0.3, 0, 1, 0)
+kbLabel.Size = UDim2.new(0.4, 0, 1, 0)
 kbLabel.Position = UDim2.new(0, 12, 0, 0)
 kbLabel.BackgroundTransparency = 1
-kbLabel.Text = "BINDS"
+kbLabel.Text = "KEYBINDS"
 kbLabel.Font = Enum.Font.Code
 kbLabel.TextSize = 10
 kbLabel.TextColor3 = Color3.fromRGB(150,150,150)
@@ -562,30 +553,31 @@ local function makeBindButton(name, xPos, getter, setter)
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 11
 	b.TextColor3 = Color3.fromRGB(255,255,255)
-	b.Text = name .. ": " .. getter().Name
 	b.Parent = kbFrame
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
 	local s = Instance.new("UIStroke"); s.Color = Color3.fromRGB(90,90,90); s.Thickness = 1; s.Parent = b
 
 	b.MouseButton1Click:Connect(function()
-		b.Text = name .. ": ..."
+		b.Text = "..."
 		local conn
 		conn = UserInputService.InputBegan:Connect(function(input, gpe)
 			if gpe then return end
 			if input.UserInputType == Enum.UserInputType.Keyboard then
 				conn:Disconnect()
+				b.Text = input.KeyCode.Name
 				setter(input.KeyCode)
-				b.Text = name .. ": " .. input.KeyCode.Name
 				notify(name .. " → " .. input.KeyCode.Name)
 			end
 		end)
 	end)
+	return b
 end
 
-makeBindButton("SWING", 80,  function() return CFG.BindSwing end, function(k) CFG.BindSwing = k end)
-makeBindButton("ZIP",   175, function() return CFG.BindZip   end, function(k) CFG.BindZip   = k end)
-makeBindButton("LEAP",  270, function() return CFG.BindLeap  end, function(k) CFG.BindLeap  = k end)
+makeBindButton("SWING", 90,  function() return CFG.BindSwing end, function(k) CFG.BindSwing = k end)
+makeBindButton("ZIP",   160, function() return CFG.BindZip   end, function(k) CFG.BindZip   = k end)
+makeBindButton("LEAP",  230, function() return CFG.BindLeap  end, function(k) CFG.BindLeap  = k end)
 
+-- progress bar
 local bar = Instance.new("Frame")
 bar.Size = UDim2.new(1, -32, 0, 6)
 bar.Position = UDim2.new(0, 16, 1, -22)
@@ -612,11 +604,12 @@ barLbl.TextColor3 = Color3.fromRGB(140,140,140)
 barLbl.TextXAlignment = Enum.TextXAlignment.Left
 barLbl.Parent = panel
 
+-- update loop
 task.spawn(function()
 	while gui.Parent do
-		if swinging and rootPart and anchorPos then
+		if swinging and rootPart then
 			stateVal.Text = "SWINGING"
-			local dist = (rootPart.Position - anchorPos).Magnitude
+			local dist = anchorPos and (rootPart.Position - anchorPos).Magnitude or 0
 			local pct = math.clamp(dist / CFG.RopeMaxLength, 0, 1)
 			barFill.Size = UDim2.new(pct, 0, 1, 0)
 			barLbl.Text = string.format("ROPE  %d / %d", math.floor(dist), math.floor(ropeLength))
@@ -690,6 +683,4 @@ player.CharacterRemoving:Connect(function()
 	releaseSwing(false)
 end)
 
-task.spawn(function()
-	notify("VENOM SWING FE v4.1 LOADED")
-end)
+notify("VENOM SWING FE v4 LOADED")
