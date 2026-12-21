@@ -1,0 +1,229 @@
+
+-- CRIMSON COMBAT V5 EXTREME
+-- Player ESP + opt-in training interface
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local remote = ReplicatedStorage:WaitForChild("CrimsonCombat"):WaitForChild("TrainingRemote")
+
+local espEnabled = true
+local trainingEnabled = false
+local teammatesVisible = false
+local trainingPlayers = {}
+local highlights = {}
+local gui = Instance.new("ScreenGui")
+
+gui.Name = "CrimsonCombatV5"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(330, 390)
+main.Position = UDim2.new(0, 30, 0.3, 0)
+main.BackgroundColor3 = Color3.fromRGB(15, 8, 13)
+main.BorderSizePixel = 0
+main.Parent = gui
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+
+local outline = Instance.new("UIStroke")
+outline.Color = Color3.fromRGB(230, 25, 65)
+outline.Thickness = 2
+outline.Parent = main
+
+local header = Instance.new("TextLabel")
+header.Size = UDim2.new(1, 0, 0, 48)
+header.BackgroundColor3 = Color3.fromRGB(85, 5, 25)
+header.Text = "CRIMSON COMBAT V5"
+header.TextColor3 = Color3.new(1, 1, 1)
+header.Font = Enum.Font.GothamBold
+header.TextSize = 18
+header.Parent = main
+
+local function button(label, y)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -24, 0, 38)
+    b.Position = UDim2.fromOffset(12, y)
+    b.BackgroundColor3 = Color3.fromRGB(55, 15, 28)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Text = label
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 13
+    b.Parent = main
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+    return b
+end
+
+local function label(text, y)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -24, 0, 26)
+    l.Position = UDim2.fromOffset(12, y)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(255, 170, 190)
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 13
+    l.Parent = main
+    return l
+end
+
+local espButton = button("PLAYER ESP: ON", 62)
+local trainingButton = button("TRAINING OPT-IN: OFF", 108)
+local teamButton = button("SHOW TEAMMATES: OFF", 154)
+
+local smoothLabel = label("SMOOTHNESS: 15", 202)
+local smooth = 15
+
+local slider = Instance.new("TextButton")
+slider.Size = UDim2.new(1, -24, 0, 24)
+slider.Position = UDim2.fromOffset(12, 230)
+slider.BackgroundColor3 = Color3.fromRGB(75, 15, 35)
+slider.Text = "CLICK TO CHANGE SMOOTHNESS"
+slider.TextColor3 = Color3.new(1, 1, 1)
+slider.Font = Enum.Font.Gotham
+slider.TextSize = 11
+slider.Parent = main
+
+local status = label("STATUS: READY", 274)
+local instructions = label("Q = Training toggle | ESP = Visuals", 308)
+
+local function updateButtons()
+    espButton.Text = "PLAYER ESP: " .. (espEnabled and "ON" or "OFF")
+    trainingButton.Text = "TRAINING OPT-IN: " .. (trainingEnabled and "ON" or "OFF")
+    teamButton.Text = "SHOW TEAMMATES: " .. (teammatesVisible and "ON" or "OFF")
+    smoothLabel.Text = "SMOOTHNESS: " .. smooth
+end
+
+local function allowed(target)
+    if target == player then return false end
+    if not trainingPlayers[target.UserId] then return false end
+
+    if not teammatesVisible and player.Team and target.Team == player.Team then
+        return false
+    end
+
+    return true
+end
+
+local function removeESP(target)
+    if highlights[target] then
+        highlights[target]:Destroy()
+        highlights[target] = nil
+    end
+end
+
+local function updateESP()
+    for _, target in ipairs(Players:GetPlayers()) do
+        if allowed(target) and target.Character then
+            local highlight = highlights[target]
+
+            if not highlight then
+                highlight = Instance.new("Highlight")
+                highlight.Name = "CrimsonTrainingESP"
+                highlight.FillColor = Color3.fromRGB(180, 0, 40)
+                highlight.OutlineColor = Color3.fromRGB(255, 65, 95)
+                highlight.FillTransparency = 0.75
+                highlight.Adornee = target.Character
+                highlight.Parent = gui
+                highlights[target] = highlight
+            else
+                highlight.Adornee = target.Character
+            end
+
+            highlight.Enabled = espEnabled
+        else
+            removeESP(target)
+        end
+    end
+end
+
+espButton.MouseButton1Click:Connect(function()
+    espEnabled = not espEnabled
+    updateButtons()
+end)
+
+trainingButton.MouseButton1Click:Connect(function()
+    trainingEnabled = not trainingEnabled
+    remote:FireServer("SetTraining", trainingEnabled)
+    updateButtons()
+end)
+
+teamButton.MouseButton1Click:Connect(function()
+    teammatesVisible = not teammatesVisible
+    updateButtons()
+end)
+
+slider.MouseButton1Click:Connect(function()
+    smooth = smooth + 10
+    if smooth > 100 then smooth = 10 end
+    updateButtons()
+end)
+
+remote.OnClientEvent:Connect(function(action, userId, value)
+    if action == "TrainingUpdate" then
+        trainingPlayers[userId] = value
+
+        if not value then
+            local target = Players:GetPlayerByUserId(userId)
+            if target then removeESP(target) end
+        end
+    end
+end)
+
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+
+    if input.KeyCode == Enum.KeyCode.Q then
+        trainingEnabled = not trainingEnabled
+        remote:FireServer("SetTraining", trainingEnabled)
+        updateButtons()
+    end
+end)
+
+Players.PlayerRemoving:Connect(function(target)
+    trainingPlayers[target.UserId] = nil
+    removeESP(target)
+end)
+
+remote:FireServer("RequestTrainingList")
+
+RunService.RenderStepped:Connect(updateESP)
+
+-- Draggable GUI
+local dragging = false
+local dragStart
+local startPos
+
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+updateButtons()
+print("CRIMSON COMBAT V5 LOADED")
