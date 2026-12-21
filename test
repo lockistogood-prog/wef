@@ -1,0 +1,433 @@
+-- CART3R.JAILBREAK : VENOM WEB-SWINGER v2
+-- LocalScript -> StarterPlayer > StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local character, humanoid, rootPart
+
+------------------------------------------------------------
+-- CONFIG
+------------------------------------------------------------
+local CONFIG = {
+	Keybind = Enum.KeyCode.E,
+	WebLength = 150,            -- how far the web shoots
+	PullStrength = 90,          -- pull toward anchor
+	LiftStrength = 35,          -- upward launch on attach
+	ForwardBoost = 60,          -- launch impulse
+	MaxSpeed = 140,
+	DetachDistance = 260,
+	SwingDuration = 2.2,        -- auto-release after this long
+	WebColor = Color3.fromRGB(0, 0, 0),
+	WebCoreColor = Color3.fromRGB(25, 25, 25),
+}
+
+------------------------------------------------------------
+-- STATE
+------------------------------------------------------------
+local isSwinging = false
+local webAnchor = nil
+local webBeam = nil
+local webBall = nil
+local webCore = nil
+local swingStart = 0
+local lastSwingTime = 0
+
+------------------------------------------------------------
+-- CHARACTER HOOKUP
+------------------------------------------------------------
+local function onCharacter(char)
+	character = char
+	humanoid = char:WaitForChild("Humanoid")
+	rootPart = char:WaitForChild("HumanoidRootPart")
+end
+
+if player.Character then onCharacter(player.Character) end
+player.CharacterAdded:Connect(onCharacter)
+
+------------------------------------------------------------
+-- CREATE BLACK VENOM WEB
+------------------------------------------------------------
+local function createVenomWeb(origin, targetPos)
+	local beam = Instance.new("Beam")
+	beam.Name = "VenomWebBeam"
+	beam.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, CONFIG.WebColor),
+		ColorSequenceKeypoint.new(0.5, CONFIG.WebCoreColor),
+		ColorSequenceKeypoint.new(1, CONFIG.WebColor),
+	})
+	beam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.0),
+		NumberSequenceKeypoint.new(0.5, 0.15),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	beam.Width0 = 1.0
+	beam.Width1 = 0.35
+	beam.FaceCamera = true
+	beam.LightEmission = 0.15
+	beam.LightInfluence = 0.6
+
+	local a0 = Instance.new("Attachment")
+	a0.Name = "VenomWebAttach0"
+	a0.Parent = origin
+	beam.Attachment0 = a0
+
+	local a1 = Instance.new("Attachment")
+	a1.Name = "VenomWebAttach1"
+	a1.Parent = origin
+	beam.Attachment1 = a1
+	beam.Parent = origin
+
+	-- Anchor blob (black)
+	local ball = Instance.new("Part")
+	ball.Name = "VenomWebAnchorBlob"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.new(1.8, 1.8, 1.8)
+	ball.Material = Enum.Material.Neon
+	ball.Color = CONFIG.WebColor
+	ball.Anchored = true
+	ball.CanCollide = false
+	ball.CastShadow = false
+	ball.Transparency = 0.1
+	ball.Position = targetPos
+	ball.Parent = workspace
+
+	-- Inner core (slightly lighter black so it reads as 3D)
+	local core = Instance.new("Part")
+	core.Name = "VenomWebCore"
+	core.Shape = Enum.PartType.Ball
+	core.Size = Vector3.new(1.0, 1.0, 1.0)
+	core.Material = Enum.Material.SmoothPlastic
+	core.Color = CONFIG.WebCoreColor
+	core.Anchored = true
+	core.CanCollide = false
+	core.CastShadow = false
+	core.Position = targetPos
+	core.Parent = workspace
+
+	return beam, a0, a1, ball, core
+end
+
+local function destroyWeb()
+	if webBeam then webBeam:Destroy() webBeam = nil end
+	if webBall then webBall:Destroy() webBall = nil end
+	if webCore then webCore:Destroy() webCore = nil end
+	if webAnchor then
+		for _, c in ipairs(webAnchor:GetChildren()) do
+			if c.Name:find("VenomWebAttach") then c:Destroy() end
+		end
+		webAnchor = nil
+	end
+end
+
+------------------------------------------------------------
+-- START SWING (AIR ONLY, NO SURFACE NEEDED)
+------------------------------------------------------------
+local function startSwing()
+	if not character or not humanoid or not rootPart then return end
+	if humanoid.Health <= 0 then return end
+	if isSwinging then return end
+
+	-- must be airborne
+	local state = humanoid:GetState()
+	local inAir = (state == Enum.HumanoidStateType.Freefall
+		or state == Enum.HumanoidStateType.Jumping
+		or state == Enum.HumanoidStateType.FallingDown)
+	if not inAir then
+		notify("Must be in the air to swing!")
+		return
+	end
+
+	if os.clock() - lastSwingTime < 0.3 then return end
+	lastSwingTime = os.clock()
+
+	-- compute anchor point in the air, ahead + above
+	local origin = rootPart.Position
+	local look = rootPart.CFrame.LookVector
+	local anchorPos = origin + (look * CONFIG.WebLength * 0.6) + Vector3.new(0, CONFIG.WebLength * 0.45, 0)
+
+	webAnchor = Instance.new("Part")
+	webAnchor.Name = "VenomWebAnchor"
+	webAnchor.Anchored = true
+	webAnchor.CanCollide = false
+	webAnchor.Transparency = 1
+	webAnchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	webAnchor.Position = anchorPos
+	webAnchor.Parent = workspace
+
+	webBeam, _, _, webBall, webCore = createVenomWeb(rootPart, anchorPos)
+
+	-- shoot visual: start beam tiny and grow it fast
+	webBeam.Width0 = 0.1
+	webBeam.Width1 = 0.05
+	TweenService:Create(webBeam, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Width0 = 1.0,
+		Width1 = 0.35,
+	}):Play()
+
+	isSwinging = true
+	swingStart = os.clock()
+
+	-- launch impulse: forward + up + toward anchor
+	local dirToAnchor = (anchorPos - origin).Unit
+	local launch = (dirToAnchor * CONFIG.PullStrength) + Vector3.new(0, CONFIG.LiftStrength, 0) + (look * CONFIG.ForwardBoost)
+	rootPart.AssemblyLinearVelocity = rootPart.AssemblyLinearVelocity + launch
+
+	notify("WEB SHOT!")
+end
+
+------------------------------------------------------------
+-- STOP SWING
+------------------------------------------------------------
+local function stopSwing()
+	if not isSwinging then return end
+	isSwinging = false
+	destroyWeb()
+	if humanoid and rootPart then
+		-- preserve momentum
+		rootPart.AssemblyLinearVelocity = rootPart.AssemblyLinearVelocity * 0.9
+	end
+end
+
+------------------------------------------------------------
+-- SWING PHYSICS
+------------------------------------------------------------
+RunService.RenderStepped:Connect(function(dt)
+	if not character or not humanoid or not rootPart then return end
+
+	if isSwinging then
+		if humanoid.Health <= 0 or not webBall or not webCore then
+			stopSwing()
+			return
+		end
+
+		local anchorPos = webBall.Position
+		local dist = (rootPart.Position - anchorPos).Magnitude
+		if dist > CONFIG.DetachDistance then
+			stopSwing()
+			return
+		end
+
+		-- auto release after SwingDuration
+		if os.clock() - swingStart > CONFIG.SwingDuration then
+			stopSwing()
+			return
+		end
+
+		-- pull toward anchor
+		local dir = (anchorPos - rootPart.Position)
+		if dir.Magnitude > 0.1 then
+			local pull = dir.Unit * CONFIG.PullStrength * dt * 10
+			rootPart.AssemblyLinearVelocity = rootPart.AssemblyLinearVelocity + pull
+		end
+
+		-- cap speed
+		local v = rootPart.AssemblyLinearVelocity
+		if v.Magnitude > CONFIG.MaxSpeed then
+			rootPart.AssemblyLinearVelocity = v.Unit * CONFIG.MaxSpeed
+		end
+
+		-- pulse the blob
+		local pulse = 0.5 + math.sin(os.clock() * 14) * 0.5
+		if webBall then
+			webBall.Size = Vector3.new(1.6 + pulse * 0.6, 1.6 + pulse * 0.6, 1.6 + pulse * 0.6)
+		end
+	end
+end)
+
+------------------------------------------------------------
+-- INPUT
+------------------------------------------------------------
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if gpe then return end
+	if input.KeyCode == CONFIG.Keybind then
+		if isSwinging then
+			stopSwing()
+		else
+			startSwing()
+		end
+	end
+end)
+
+------------------------------------------------------------
+-- BLACK GUI
+------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "VenomSwingGUI"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Name = "Main"
+frame.Size = UDim2.new(0, 300, 0, 170)
+frame.Position = UDim2.new(0, 18, 0.5, -85)
+frame.BackgroundColor3 = Color3.fromRGB(6, 6, 6)
+frame.BackgroundTransparency = 0.05
+frame.BorderSizePixel = 0
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 14)
+corner.Parent = frame
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(0, 0, 0)
+stroke.Thickness = 1.8
+stroke.Transparency = 0.0
+stroke.Parent = frame
+
+local grad = Instance.new("UIGradient")
+grad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 22, 22)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 0, 0)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 22, 22)),
+})
+grad.Rotation = 90
+grad.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -20, 0, 34)
+title.Position = UDim2.new(0, 14, 0, 10)
+title.BackgroundTransparency = 1
+title.Text = "VENOM // SWINGER"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local sub = Instance.new("TextLabel")
+sub.Size = UDim2.new(1, -20, 0, 18)
+sub.Position = UDim2.new(0, 14, 0, 40)
+sub.BackgroundTransparency = 1
+sub.Text = "AIR WEB-SLINGER v2"
+sub.Font = Enum.Font.Code
+sub.TextSize = 11
+sub.TextColor3 = Color3.fromRGB(130, 130, 130)
+sub.TextXAlignment = Enum.TextXAlignment.Left
+sub.Parent = frame
+
+local function makeStat(y, labelText)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.45, -14, 0, 26)
+	lbl.Position = UDim2.new(0, 14, 0, y)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.Code
+	lbl.TextSize = 12
+	lbl.TextColor3 = Color3.fromRGB(170, 170, 170)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = frame
+
+	local val = Instance.new("TextLabel")
+	val.Size = UDim2.new(0.55, -14, 0, 26)
+	val.Position = UDim2.new(0.45, 0, 0, y)
+	val.BackgroundTransparency = 1
+	val.Text = "—"
+	val.Font = Enum.Font.GothamBold
+	val.TextSize = 12
+	val.TextColor3 = Color3.fromRGB(255, 255, 255)
+	val.TextXAlignment = Enum.TextXAlignment.Right
+	val.Parent = frame
+	return val
+end
+
+local stateVal = makeStat(70, "STATE")
+local keyVal   = makeStat(98, "SWING KEY")
+keyVal.Text = CONFIG.Keybind.Name
+
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, -28, 0, 6)
+bar.Position = UDim2.new(0, 14, 1, -22)
+bar.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+bar.BorderSizePixel = 0
+bar.Parent = frame
+local barCorner = Instance.new("UICorner")
+barCorner.CornerRadius = UDim.new(1, 0)
+barCorner.Parent = bar
+
+local barFill = Instance.new("Frame")
+barFill.Size = UDim2.new(0, 0, 1, 0)
+barFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+barFill.BorderSizePixel = 0
+barFill.Parent = bar
+local barFillCorner = Instance.new("UICorner")
+barFillCorner.CornerRadius = UDim.new(1, 0)
+barFillCorner.Parent = barFill
+
+local barLabel = Instance.new("TextLabel")
+barLabel.Size = UDim2.new(1, -28, 0, 14)
+barLabel.Position = UDim2.new(0, 14, 1, -40)
+barLabel.BackgroundTransparency = 1
+barLabel.Text = "READY"
+barLabel.Font = Enum.Font.Code
+barLabel.TextSize = 10
+barLabel.TextColor3 = Color3.fromRGB(130, 130, 130)
+barLabel.TextXAlignment = Enum.TextXAlignment.Left
+barLabel.Parent = frame
+
+task.spawn(function()
+	while gui.Parent do
+		if isSwinging then
+			stateVal.Text = "SWINGING"
+			local dist = webBall and (rootPart.Position - webBall.Position).Magnitude or 0
+			local pct = math.clamp(dist / CONFIG.DetachDistance, 0, 1)
+			barFill.Size = UDim2.new(pct, 0, 1, 0)
+			barLabel.Text = string.format("WEB DIST  %d", math.floor(dist))
+		else
+			stateVal.Text = "IDLE"
+			barFill.Size = UDim2.new(0, 0, 1, 0)
+			barLabel.Text = "READY"
+		end
+		task.wait(0.05)
+	end
+end)
+
+------------------------------------------------------------
+-- TOAST
+------------------------------------------------------------
+local toastFrame = Instance.new("TextLabel")
+toastFrame.Size = UDim2.new(0, 260, 0, 30)
+toastFrame.Position = UDim2.new(0.5, -130, 1, -70)
+toastFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+toastFrame.BackgroundTransparency = 0.15
+toastFrame.Text = ""
+toastFrame.Font = Enum.Font.Code
+toastFrame.TextSize = 12
+toastFrame.TextColor3 = Color3.fromRGB(255, 255, 255)
+toastFrame.Visible = false
+toastFrame.Parent = gui
+local toastCorner = Instance.new("UICorner")
+toastCorner.CornerRadius = UDim.new(0, 8)
+toastCorner.Parent = toastFrame
+local toastStroke = Instance.new("UIStroke")
+toastStroke.Color = Color3.fromRGB(255, 255, 255)
+toastStroke.Thickness = 1
+toastStroke.Transparency = 0.4
+toastStroke.Parent = toastFrame
+
+local toastToken = 0
+function notify(msg)
+	toastToken = toastToken + 1
+	local myToken = toastToken
+	toastFrame.Text = msg
+	toastFrame.Visible = true
+	task.delay(1.8, function()
+		if toastToken == myToken then
+			toastFrame.Visible = false
+		end
+	end)
+end
+
+------------------------------------------------------------
+-- CLEANUP
+------------------------------------------------------------
+player.CharacterRemoving:Connect(function()
+	stopSwing()
+end)
+
+notify("VENOM SWINGER v2 LOADED")
