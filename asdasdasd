@@ -1,251 +1,445 @@
 
--- CRIMSON COMBAT SUITE V4
--- Roblox Studio | NPC training only
+-- LUNYX | RAGE GUI
+-- Roblox Studio - StarterPlayerScripts
+-- All abilities are client-side gameplay features.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local CollectionService = game:GetService("CollectionService")
 
-local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
 
-local enabled = false
-local smoothness = 15
-local fov = 150
-local espEnabled = true
-local aimKey = Enum.KeyCode.Q
-local connections = {}
-local highlights = {}
+local Settings = {
+    Aim = false,
+    AimSmooth = 8,
+    AimFOV = 180,
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "CrimsonCombatV4"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+    Spin = false,
+    SpinSpeed = 15,
 
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(310, 350)
-main.Position = UDim2.new(0, 30, 0.3, 0)
-main.BackgroundColor3 = Color3.fromRGB(18, 8, 12)
-main.BorderSizePixel = 0
-main.Parent = gui
+    Flight = false,
+    FlightSpeed = 65,
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 10)
-corner.Parent = main
+    Speed = false,
+    WalkSpeed = 40,
 
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(220, 25, 55)
-stroke.Thickness = 2
-stroke.Parent = main
+    Noclip = false
+}
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 45)
-title.BackgroundColor3 = Color3.fromRGB(75, 5, 20)
-title.Text = "CRIMSON COMBAT V4"
-title.TextColor3 = Color3.new(1, 1, 1)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 17
-title.Parent = main
+local Character, Humanoid, Root
 
-local function makeButton(text, y)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -24, 0, 36)
-    b.Position = UDim2.fromOffset(12, y)
-    b.BackgroundColor3 = Color3.fromRGB(55, 15, 25)
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.Gotham
-    b.TextSize = 13
-    b.Text = text
-    b.Parent = main
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 6)
-    c.Parent = b
-
-    return b
+local function UpdateCharacter(char)
+    Character = char
+    Humanoid = char:WaitForChild("Humanoid")
+    Root = char:WaitForChild("HumanoidRootPart")
 end
 
-local function makeLabel(text, y)
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -24, 0, 25)
-    l.Position = UDim2.fromOffset(12, y)
-    l.BackgroundTransparency = 1
-    l.TextColor3 = Color3.fromRGB(255, 190, 200)
-    l.Font = Enum.Font.Gotham
-    l.TextSize = 13
-    l.Text = text
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Parent = main
-    return l
+UpdateCharacter(Player.Character or Player.CharacterAdded:Wait())
+Player.CharacterAdded:Connect(UpdateCharacter)
+
+-- GUI
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "LunyxRageGUI"
+GUI.ResetOnSpawn = false
+GUI.Parent = Player:WaitForChild("PlayerGui")
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(330, 490)
+Main.Position = UDim2.new(0, 40, 0.5, -245)
+Main.BackgroundColor3 = Color3.fromRGB(17, 17, 23)
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Main
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(190, 30, 55)
+Stroke.Thickness = 2
+Stroke.Parent = Main
+
+local Header = Instance.new("TextLabel")
+Header.Size = UDim2.new(1, 0, 0, 48)
+Header.BackgroundColor3 = Color3.fromRGB(35, 15, 24)
+Header.Text = "LUNYX  |  RAGE CONTROL"
+Header.TextColor3 = Color3.fromRGB(255, 65, 90)
+Header.Font = Enum.Font.GothamBold
+Header.TextSize = 17
+Header.Parent = Main
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.Parent = Header
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Position = UDim2.fromOffset(10, 58)
+Scroll.Size = UDim2.new(1, -20, 1, -68)
+Scroll.BackgroundTransparency = 1
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 4
+Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 9)
+Layout.SortOrder = Enum.SortOrder.LayoutOrder
+Layout.Parent = Scroll
+
+local function MakeButton(name, callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, -8, 0, 37)
+    Button.BackgroundColor3 = Color3.fromRGB(35, 35, 44)
+    Button.TextColor3 = Color3.new(1, 1, 1)
+    Button.TextSize = 13
+    Button.Font = Enum.Font.GothamSemibold
+    Button.Text = name
+    Button.AutoButtonColor = true
+    Button.Parent = Scroll
+
+    local C = Instance.new("UICorner")
+    C.CornerRadius = UDim.new(0, 6)
+    C.Parent = Button
+
+    Button.MouseButton1Click:Connect(callback)
+
+    return Button
 end
 
-local aimButton = makeButton("AIM ASSIST: OFF [Q]", 60)
-local espButton = makeButton("NPC ESP: ON", 104)
+local function MakeSlider(name, min, max, default, callback)
+    local Container = Instance.new("Frame")
+    Container.Size = UDim2.new(1, -8, 0, 58)
+    Container.BackgroundColor3 = Color3.fromRGB(29, 29, 38)
+    Container.Parent = Scroll
 
-makeLabel("SMOOTHNESS", 151)
+    local C = Instance.new("UICorner")
+    C.CornerRadius = UDim.new(0, 6)
+    C.Parent = Container
 
-local smoothBox = Instance.new("TextBox")
-smoothBox.Size = UDim2.new(1, -24, 0, 32)
-smoothBox.Position = UDim2.fromOffset(12, 178)
-smoothBox.BackgroundColor3 = Color3.fromRGB(40, 15, 22)
-smoothBox.TextColor3 = Color3.new(1, 1, 1)
-smoothBox.Text = tostring(smoothness)
-smoothBox.PlaceholderText = "1 - 100"
-smoothBox.Font = Enum.Font.Gotham
-smoothBox.TextSize = 14
-smoothBox.Parent = main
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, -12, 0, 25)
+    Label.Position = UDim2.fromOffset(8, 0)
+    Label.BackgroundTransparency = 1
+    Label.TextColor3 = Color3.new(1, 1, 1)
+    Label.Font = Enum.Font.Gotham
+    Label.TextSize = 12
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Container
 
-makeLabel("FIELD OF VIEW", 219)
+    local Track = Instance.new("TextButton")
+    Track.Size = UDim2.new(1, -16, 0, 8)
+    Track.Position = UDim2.fromOffset(8, 37)
+    Track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
+    Track.Text = ""
+    Track.AutoButtonColor = false
+    Track.Parent = Container
 
-local fovBox = Instance.new("TextBox")
-fovBox.Size = UDim2.new(1, -24, 0, 32)
-fovBox.Position = UDim2.fromOffset(12, 246)
-fovBox.BackgroundColor3 = Color3.fromRGB(40, 15, 22)
-fovBox.TextColor3 = Color3.new(1, 1, 1)
-fovBox.Text = tostring(fov)
-fovBox.Font = Enum.Font.Gotham
-fovBox.TextSize = 14
-fovBox.Parent = main
+    local Fill = Instance.new("Frame")
+    Fill.BackgroundColor3 = Color3.fromRGB(220, 35, 65)
+    Fill.BorderSizePixel = 0
+    Fill.Parent = Track
 
-local status = makeLabel("STATUS: READY", 290)
+    local function SetValue(value)
+        value = math.clamp(value, min, max)
+        value = math.floor(value * 10 + 0.5) / 10
 
-local function refreshButtons()
-    aimButton.Text = enabled and "AIM ASSIST: ON [Q]" or "AIM ASSIST: OFF [Q]"
-    aimButton.BackgroundColor3 = enabled
-        and Color3.fromRGB(130, 15, 35)
-        or Color3.fromRGB(55, 15, 25)
+        local alpha = (value - min) / (max - min)
+        Fill.Size = UDim2.fromScale(alpha, 1)
+        Label.Text = name .. ": " .. tostring(value)
 
-    espButton.Text = espEnabled and "NPC ESP: ON" or "NPC ESP: OFF"
-end
-
-local function updateESP()
-    for npc, highlight in pairs(highlights) do
-        if not npc.Parent then
-            highlight:Destroy()
-            highlights[npc] = nil
-        end
+        callback(value)
     end
 
-    for _, npc in ipairs(CollectionService:GetTagged("AimTrainingTarget")) do
-        if npc:IsA("Model") and npc ~= player.Character then
-            local highlight = highlights[npc]
+    local dragging = false
 
-            if not highlight then
-                highlight = Instance.new("Highlight")
-                highlight.Name = "CrimsonNPCHighlight"
-                highlight.FillColor = Color3.fromRGB(180, 0, 35)
-                highlight.OutlineColor = Color3.fromRGB(255, 60, 80)
-                highlight.FillTransparency = 0.75
-                highlight.Parent = npc
-                highlights[npc] = highlight
-            end
+    local function Update(input)
+        local alpha = math.clamp(
+            (input.Position.X - Track.AbsolutePosition.X)
+            / Track.AbsoluteSize.X, 0, 1
+        )
 
-            highlight.Enabled = espEnabled
-        end
+        SetValue(min + (max - min) * alpha)
     end
+
+    Track.MouseButton1Down:Connect(function()
+        dragging = true
+        Update({
+            Position = UIS:GetMouseLocation()
+        })
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            Update(input)
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+
+    SetValue(default)
 end
 
-local function getClosestNPC()
-    local bestTarget = nil
-    local bestDistance = fov
+local function Toggle(name, key, callback)
+    local Button
 
-    for _, npc in ipairs(CollectionService:GetTagged("AimTrainingTarget")) do
-        if npc:IsA("Model") and npc.Parent then
-            local humanoid = npc:FindFirstChildOfClass("Humanoid")
-            local head = npc:FindFirstChild("Head")
-                or npc:FindFirstChild("HumanoidRootPart")
+    local function Refresh()
+        Button.Text = name .. ": " ..
+            (Settings[key] and "ON" or "OFF")
 
-            if humanoid and humanoid.Health > 0 and head then
-                local screenPos, visible =
-                    camera:WorldToViewportPoint(head.Position)
+        Button.BackgroundColor3 = Settings[key]
+            and Color3.fromRGB(130, 25, 45)
+            or Color3.fromRGB(35, 35, 44)
+    end
 
-                if visible and screenPos.Z > 0 then
-                    local center = camera.ViewportSize / 2
-                    local distance = (
-                        Vector2.new(screenPos.X, screenPos.Y) - center
+    Button = MakeButton(name, function()
+        Settings[key] = not Settings[key]
+        Refresh()
+
+        if callback then
+            callback(Settings[key])
+        end
+    end)
+
+    Refresh()
+end
+
+-- AIM ASSIST
+
+Toggle("AIM ASSIST", "Aim")
+
+MakeSlider("Aim Smoothness", 1, 30, 8, function(v)
+    Settings.AimSmooth = v
+end)
+
+MakeSlider("Aim FOV", 20, 500, 180, function(v)
+    Settings.AimFOV = v
+end)
+
+local function GetTarget()
+    local closest = nil
+    local distance = Settings.AimFOV
+    local center = Camera.ViewportSize / 2
+
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target ~= Player and target.Character then
+            local char = target.Character
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local part = char:FindFirstChild("Head")
+
+            local sameTeam = Player.Team ~= nil
+                and target.Team == Player.Team
+
+            if hum and hum.Health > 0 and part and not sameTeam then
+                local screen, visible =
+                    Camera:WorldToViewportPoint(part.Position)
+
+                if visible and screen.Z > 0 then
+                    local dist = (
+                        Vector2.new(screen.X, screen.Y) - center
                     ).Magnitude
 
-                    if distance < bestDistance then
-                        bestDistance = distance
-                        bestTarget = head
+                    if dist < distance then
+                        distance = dist
+                        closest = part
                     end
                 end
             end
         end
     end
 
-    return bestTarget
+    return closest
 end
 
-aimButton.MouseButton1Click:Connect(function()
-    enabled = not enabled
-    refreshButtons()
+-- SPINBOT
+
+Toggle("SPINBOT", "Spin")
+
+MakeSlider("Spin Speed", 1, 50, 15, function(v)
+    Settings.SpinSpeed = v
 end)
 
-espButton.MouseButton1Click:Connect(function()
-    espEnabled = not espEnabled
-    updateESP()
-    refreshButtons()
-end)
+-- FLIGHT
 
-smoothBox.FocusLost:Connect(function()
-    smoothness = math.clamp(tonumber(smoothBox.Text) or 15, 1, 100)
-    smoothBox.Text = tostring(smoothness)
-end)
+local FlightVelocity
+local FlightGyro
 
-fovBox.FocusLost:Connect(function()
-    fov = math.clamp(tonumber(fovBox.Text) or 150, 25, 500)
-    fovBox.Text = tostring(fov)
-end)
-
-table.insert(connections, UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-
-    if input.KeyCode == aimKey then
-        enabled = not enabled
-        refreshButtons()
+local function StopFlight()
+    if FlightVelocity then
+        FlightVelocity:Destroy()
+        FlightVelocity = nil
     end
-end))
 
-table.insert(connections, RunService.RenderStepped:Connect(function(dt)
-    updateESP()
+    if FlightGyro then
+        FlightGyro:Destroy()
+        FlightGyro = nil
+    end
+end
 
-    if not enabled then return end
+local function StartFlight()
+    if not Root then return end
 
-    local target = getClosestNPC()
-    if not target then
-        status.Text = "STATUS: NO NPC IN FOV"
+    StopFlight()
+
+    FlightVelocity = Instance.new("BodyVelocity")
+    FlightVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    FlightVelocity.Velocity = Vector3.zero
+    FlightVelocity.Parent = Root
+
+    FlightGyro = Instance.new("BodyGyro")
+    FlightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    FlightGyro.P = 9000
+    FlightGyro.Parent = Root
+end
+
+Toggle("FLIGHT", "Flight", function(enabled)
+    if enabled then
+        StartFlight()
+    else
+        StopFlight()
+    end
+end)
+
+MakeSlider("Flight Speed", 10, 200, 65, function(v)
+    Settings.FlightSpeed = v
+end)
+
+-- SPEED
+
+Toggle("SPEED", "Speed", function(enabled)
+    if Humanoid then
+        Humanoid.WalkSpeed = enabled and Settings.WalkSpeed or 16
+    end
+end)
+
+MakeSlider("Walk Speed", 16, 150, 40, function(v)
+    Settings.WalkSpeed = v
+
+    if Settings.Speed and Humanoid then
+        Humanoid.WalkSpeed = v
+    end
+end)
+
+-- NOCLIP
+
+Toggle("NOCLIP", "Noclip")
+
+-- MAIN UPDATE LOOP
+
+RunService.RenderStepped:Connect(function(dt)
+    if not Character or not Humanoid or not Root then
         return
     end
 
-    status.Text = "STATUS: TRAINING TARGET FOUND"
+    -- Aim assist
+    if Settings.Aim then
+        local target = GetTarget()
 
-    local desired = CFrame.lookAt(
-        camera.CFrame.Position,
-        target.Position
-    )
+        if target then
+            local desired = CFrame.lookAt(
+                Camera.CFrame.Position,
+                target.Position
+            )
 
-    local alpha = 1 - math.exp(-smoothness * dt / 10)
-    camera.CFrame = camera.CFrame:Lerp(desired, alpha)
-end))
+            local alpha = 1 - math.exp(-Settings.AimSmooth * dt)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+        end
+    end
 
--- Draggable window
+    -- Spinbot
+    if Settings.Spin then
+        Root.CFrame = Root.CFrame * CFrame.Angles(
+            0,
+            math.rad(Settings.SpinSpeed * 10) * dt,
+            0
+        )
+    end
+
+    -- Flight movement
+    if Settings.Flight and FlightVelocity and FlightGyro then
+        local move = Vector3.zero
+
+        if UIS:IsKeyDown(Enum.KeyCode.W) then
+            move += Camera.CFrame.LookVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.S) then
+            move -= Camera.CFrame.LookVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.D) then
+            move += Camera.CFrame.RightVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.A) then
+            move -= Camera.CFrame.RightVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then
+            move += Vector3.yAxis
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+            move -= Vector3.yAxis
+        end
+
+        FlightVelocity.Velocity =
+            move.Magnitude > 0
+            and move.Unit * Settings.FlightSpeed
+            or Vector3.zero
+
+        FlightGyro.CFrame = Camera.CFrame
+    end
+
+    -- Noclip
+    if Settings.Noclip then
+        for _, part in ipairs(Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+-- RESET ON RESPAWN
+
+Player.CharacterAdded:Connect(function(char)
+    StopFlight()
+
+    Settings.Flight = false
+    Settings.Noclip = false
+    Settings.Speed = false
+    Settings.Spin = false
+
+    task.wait(0.2)
+
+    UpdateCharacter(char)
+end)
+
+-- DRAGGABLE GUI
+
 local dragging = false
 local dragStart, startPosition
 
-title.InputBegan:Connect(function(input)
+Header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
         dragging = true
         dragStart = input.Position
-        startPosition = main.Position
+        startPosition = Main.Position
     end
 end)
 
 UIS.InputChanged:Connect(function(input)
     if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
         local delta = input.Position - dragStart
-        main.Position = UDim2.new(
+
+        Main.Position = UDim2.new(
             startPosition.X.Scale,
             startPosition.X.Offset + delta.X,
             startPosition.Y.Scale,
@@ -260,7 +454,12 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
-updateESP()
-refreshButtons()
+-- GUI OPEN/CLOSE: RIGHT SHIFT
 
-print("CRIMSON COMBAT V4 LOADED")
+UIS.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+print("[LUNYX] Rage GUI loaded successfully.")
