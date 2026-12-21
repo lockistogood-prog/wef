@@ -1,0 +1,827 @@
+--!strict
+--[[
+    CART3R AIM + ESP SUITE v3.0  (own-game / tagged NPCs only)
+    LocalScript -> StarterPlayerScripts
+    Fixes from v2:
+      - manual drag handler (Frame.Draggable is deprecated/broken)
+      - correct canvas sizing on scroll frame
+      - sections size to content
+      - sliders only respond while dragging
+      - keypicker works and persists
+      - ESP renders ONLY on models with attribute "Targetable" = true
+--]]
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace        = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CONFIG = {
+    AimEnabled      = false,
+    EspEnabled      = true,
+    Smoothness      = 14,
+    SmoothH         = 1.0,
+    SmoothV         = 1.0,
+    Strength        = 90,
+    FOV             = 160,
+    MaxDistance     = 500,
+    AimPart         = "Head",
+    Priority        = "SCREEN",
+    ShowTargetBox   = true,
+    ShowTracer      = false,
+    EspMaxDistance  = 600,
+    TargetAttribute = "Targetable",
+    ToggleAimKey    = Enum.KeyCode.F,
+    ToggleEspKey    = Enum.KeyCode.E,
+    CyclePrioKey    = Enum.KeyCode.G,
+}
+
+local STATE = {
+    target      = nil,
+    targetCount = 0,
+    fps         = 0,
+    fpsBuf      = {},
+    espFrames   = {},   -- [Model] = {frame, label, tracer}
+}
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function rnd(n, p)
+    local m = 10 ^ (p or 0)
+    return math.floor(n * m + 0.5) / m
+end
+
+local function isTargetable(m)
+    if not m:IsA("Model") then return false end
+    if m == player.Character then return false end
+    if m:GetAttribute(CONFIG.TargetAttribute) ~= true then return false end
+    local hum = m:FindFirstChildOfClass("Humanoid")
+    return hum ~= nil and hum.Health > 0
+end
+
+local function getPart(m, name)
+    local p = m:FindFirstChild(name)
+    if p and p:IsA("BasePart") then return p end
+    return nil
+end
+
+local function getAimPart(m)
+    return getPart(m, CONFIG.AimPart)
+        or getPart(m, "Head")
+        or getPart(m, "HumanoidRootPart")
+end
+
+local function getHRP(m)
+    return getPart(m, "HumanoidRootPart")
+end
+
+local function getHum(m)
+    return m:FindFirstChildOfClass("Humanoid")
+end
+
+local function w2s(pos)
+    local v = camera:WorldToViewportPoint(pos)
+    if v.Z <= 0 then return nil end
+    return Vector2.new(v.X, v.Y)
+end
+
+local function localHRP()
+    local c = player.Character
+    if not c then return nil end
+    return getPart(c, "HumanoidRootPart")
+end
+
+local function screenDist(sp)
+    local c = camera.ViewportSize / 2
+    return (sp - c).Magnitude
+end
+
+-- ============================================================
+-- GUI FACTORY
+-- ============================================================
+local function mk(cls, props, parent)
+    local o = Instance.new(cls)
+    for k, v in pairs(props) do o[k] = v end
+    if parent then o.Parent = parent end
+    return o
+end
+
+local function corner(p, r)
+    return mk("UICorner", {CornerRadius = UDim.new(0, r)}, p)
+end
+
+local function stroke(p, col, th, tr)
+    return mk("UIStroke", {
+        Color = col, Thickness = th, Transparency = tr or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    }, p)
+end
+
+local gui = mk("ScreenGui", {
+    Name = "CART3R_Suite_v3",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, player:WaitForChild("PlayerGui"))
+
+-- ESP layer (behind main UI)
+local espLayer = mk("Frame", {
+    Name = "EspLayer",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    ZIndex = 1,
+}, gui)
+
+-- ============================================================
+-- MAIN WINDOW
+-- ============================================================
+local main = mk("Frame", {
+    Name = "Main",
+    Size = UDim2.fromOffset(340, 500),
+    Position = UDim2.fromOffset(24, 24),
+    BackgroundColor3 = Color3.fromRGB(10, 6, 8),
+    BorderSizePixel = 0,
+    ZIndex = 10,
+    Active = true,
+}, gui)
+corner(main, 12)
+stroke(main, Color3.fromRGB(255, 40, 40), 1.5, 0.25)
+
+-- ---- DRAG (manual, works) ----
+local function makeDraggable(handle, target)
+    local dragging, startPos, startInput
+    handle.InputBegan:Connect(function(io)
+        if io.UserInputType == Enum.UserInputType.MouseButton1
+        or io.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            startPos = target.Position
+            startInput = io.Position
+        end
+    end)
+    handle.InputEnded:Connect(function(io)
+        if io.UserInputType == Enum.UserInputType.MouseButton1
+        or io.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(io)
+        if not dragging then return end
+        if io.UserInputType == Enum.UserInputType.MouseMovement
+        or io.UserInputType == Enum.UserInputType.Touch then
+            local delta = io.Position - startInput
+            target.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+-- Title bar
+local titleBar = mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 34),
+    BackgroundColor3 = Color3.fromRGB(22, 9, 11),
+    BorderSizePixel = 0,
+    ZIndex = 11,
+}, main)
+corner(titleBar, 12)
+
+mk("TextLabel", {
+    Size = UDim2.new(1, -70, 1, 0),
+    Position = UDim2.fromOffset(12, 0),
+    BackgroundTransparency = 1,
+    Text = "CART3R  AIM + ESP  v3.0",
+    Font = Enum.Font.Code,
+    TextSize = 13,
+    TextColor3 = Color3.fromRGB(255, 80, 80),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 12,
+}, titleBar)
+
+local minBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(28, 22),
+    Position = UDim2.new(1, -34, 0, 6),
+    BackgroundColor3 = Color3.fromRGB(40, 12, 14),
+    BorderSizePixel = 0,
+    Text = "–",
+    TextColor3 = Color3.fromRGB(255, 90, 90),
+    TextSize = 16,
+    Font = Enum.Font.Code,
+    ZIndex = 12,
+}, titleBar)
+corner(minBtn, 6)
+stroke(minBtn, Color3.fromRGB(255, 40, 40), 1, 0.4)
+
+makeDraggable(titleBar, main)
+
+local body = mk("Frame", {
+    Size = UDim2.new(1, 0, 1, -34),
+    Position = UDim2.fromOffset(0, 34),
+    BackgroundTransparency = 1,
+    ZIndex = 11,
+}, main)
+
+local collapsed = false
+minBtn.MouseButton1Click:Connect(function()
+    collapsed = not collapsed
+    main.Size = collapsed and UDim2.fromOffset(340, 34) or UDim2.fromOffset(340, 500)
+    body.Visible = not collapsed
+    minBtn.Text = collapsed and "+" or "–"
+end)
+
+-- Scroll frame
+local scroll = mk("ScrollingFrame", {
+    Size = UDim2.new(1, -12, 1, -12),
+    Position = UDim2.fromOffset(6, 6),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = Color3.fromRGB(255, 40, 40),
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ZIndex = 11,
+}, body)
+
+mk("UIListLayout", {
+    Padding = UDim.new(0, 8),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, scroll)
+
+local order = 0
+local function section(titleText)
+    order += 1
+    local sec = mk("Frame", {
+        Size = UDim2.new(1, -8, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Color3.fromRGB(16, 8, 10),
+        BorderSizePixel = 0,
+        LayoutOrder = order,
+        ZIndex = 12,
+    }, scroll)
+    corner(sec, 8)
+    stroke(sec, Color3.fromRGB(255, 40, 40), 1, 0.55)
+
+    mk("TextLabel", {
+        Size = UDim2.new(1, -16, 0, 22),
+        Position = UDim2.fromOffset(8, 4),
+        BackgroundTransparency = 1,
+        Text = "▮ " .. titleText,
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = Color3.fromRGB(255, 80, 80),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 13,
+    }, sec)
+
+    local inner = mk("Frame", {
+        Size = UDim2.new(1, -16, 0, 0),
+        Position = UDim2.fromOffset(8, 26),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        ZIndex = 13,
+    }, sec)
+    mk("UIListLayout", {Padding = UDim.new(0, 6)}, inner)
+    return inner
+end
+
+local function toggleRow(parent, text, get, set)
+    local row = mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 26),
+        BackgroundTransparency = 1,
+        ZIndex = 14,
+    }, parent)
+    mk("TextLabel", {
+        Size = UDim2.new(1, -60, 1, 0),
+        BackgroundTransparency = 1,
+        Text = text,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(230, 210, 210),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 14,
+    }, row)
+    local btn = mk("TextButton", {
+        Size = UDim2.fromOffset(52, 22),
+        Position = UDim2.new(1, -52, 0, 2),
+        BackgroundColor3 = Color3.fromRGB(30, 12, 14),
+        BorderSizePixel = 0,
+        Text = get() and "ON" or "OFF",
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = get() and Color3.fromRGB(80, 255, 120) or Color3.fromRGB(255, 80, 80),
+        ZIndex = 14,
+    }, row)
+    corner(btn, 6)
+    stroke(btn, Color3.fromRGB(255, 40, 40), 1, 0.4)
+    btn.MouseButton1Click:Connect(function()
+        local v = not get()
+        set(v)
+        btn.Text = v and "ON" or "OFF"
+        btn.TextColor3 = v and Color3.fromRGB(80, 255, 120) or Color3.fromRGB(255, 80, 80)
+    end)
+    return btn
+end
+
+local function sliderRow(parent, text, min, max, step, get, set, fmt)
+    local row = mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 40),
+        BackgroundTransparency = 1,
+        ZIndex = 14,
+    }, parent)
+
+    mk("TextLabel", {
+        Size = UDim2.new(1, -70, 0, 14),
+        BackgroundTransparency = 1,
+        Text = text,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(230, 210, 210),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 14,
+    }, row)
+
+    local valLbl = mk("TextLabel", {
+        Size = UDim2.fromOffset(70, 14),
+        Position = UDim2.new(1, -70, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = Color3.fromRGB(255, 90, 90),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        ZIndex = 14,
+    }, row)
+
+    local track = mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 12),
+        Position = UDim2.fromOffset(0, 22),
+        BackgroundColor3 = Color3.fromRGB(30, 12, 14),
+        BorderSizePixel = 0,
+        ZIndex = 14,
+    }, row)
+    corner(track, 6)
+
+    local fill = mk("Frame", {
+        Size = UDim2.new(0, 0, 1, 0),
+        BackgroundColor3 = Color3.fromRGB(255, 40, 40),
+        BorderSizePixel = 0,
+        ZIndex = 15,
+    }, track)
+    corner(fill, 6)
+
+    local knob = mk("Frame", {
+        Size = UDim2.fromOffset(14, 14),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = Color3.fromRGB(255, 220, 220),
+        BorderSizePixel = 0,
+        ZIndex = 16,
+    }, track)
+    corner(knob, 7)
+    stroke(knob, Color3.fromRGB(255, 40, 40), 1.5, 0)
+
+    local function refresh()
+        local v = get()
+        local t = (v - min) / (max - min)
+        fill.Size = UDim2.new(t, 0, 1, 0)
+        knob.Position = UDim2.new(t, 0, 0.5, 0)
+        valLbl.Text = fmt and fmt(v) or tostring(rnd(v, 2))
+    end
+    refresh()
+
+    local isDragging = false
+    local function fromX(x)
+        local a = track.AbsolutePosition.X
+        local w = track.AbsoluteSize.X
+        local t = math.clamp((x - a) / w, 0, 1)
+        local raw = min + (max - min) * t
+        local snapped = math.floor(raw / step + 0.5) * step
+        set(math.clamp(snapped, min, max))
+        refresh()
+    end
+
+    track.InputBegan:Connect(function(io)
+        if io.UserInputType == Enum.UserInputType.MouseButton1
+        or io.UserInputType == Enum.UserInputType.Touch then
+            isDragging = true
+            fromX(io.Position.X)
+        end
+    end)
+    track.InputEnded:Connect(function(io)
+        if io.UserInputType == Enum.UserInputType.MouseButton1
+        or io.UserInputType == Enum.UserInputType.Touch then
+            isDragging = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(io)
+        if isDragging and (io.UserInputType == Enum.UserInputType.MouseMovement
+        or io.UserInputType == Enum.UserInputType.Touch) then
+            fromX(io.Position.X)
+        end
+    end)
+    return refresh
+end
+
+local function keypickerRow(parent, text, get, set)
+    local row = mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+        ZIndex = 14,
+    }, parent)
+
+    mk("TextLabel", {
+        Size = UDim2.new(1, -110, 1, 0),
+        BackgroundTransparency = 1,
+        Text = text,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(230, 210, 210),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 14,
+    }, row)
+
+    local btn = mk("TextButton", {
+        Size = UDim2.fromOffset(100, 22),
+        Position = UDim2.new(1, -100, 0, 3),
+        BackgroundColor3 = Color3.fromRGB(24, 10, 12),
+        BorderSizePixel = 0,
+        Text = get().Name,
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = Color3.fromRGB(255, 90, 90),
+        ZIndex = 14,
+    }, row)
+    corner(btn, 6)
+    stroke(btn, Color3.fromRGB(255, 40, 40), 1, 0.4)
+
+    local waiting = false
+    btn.MouseButton1Click:Connect(function()
+        waiting = true
+        btn.Text = "PRESS KEY..."
+    end)
+    local conn
+    conn = UserInputService.InputBegan:Connect(function(io)
+        if not waiting then return end
+        if io.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        waiting = false
+        set(io.KeyCode)
+        btn.Text = io.KeyCode.Name
+    end)
+    return btn
+end
+
+-- ============================================================
+-- SECTIONS
+-- ============================================================
+
+-- AIM
+local sAim = section("AIM ASSIST")
+toggleRow(sAim, "Aim Enabled", function() return CONFIG.AimEnabled end, function(v) CONFIG.AimEnabled = v end)
+
+sliderRow(sAim, "Smoothness", 1, 40, 1,
+    function() return CONFIG.Smoothness end,
+    function(v) CONFIG.Smoothness = v end,
+    function(v) return string.format("%d", v) end)
+
+sliderRow(sAim, "Strength %", 0, 100, 1,
+    function() return CONFIG.Strength end,
+    function(v) CONFIG.Strength = v end,
+    function(v) return string.format("%d%%", v) end)
+
+sliderRow(sAim, "FOV (px)", 20, 400, 5,
+    function() return CONFIG.FOV end,
+    function(v) CONFIG.FOV = v end,
+    function(v) return string.format("%d", v) end)
+
+sliderRow(sAim, "Max Distance", 20, 1000, 10,
+    function() return CONFIG.MaxDistance end,
+    function(v) CONFIG.MaxDistance = v end,
+    function(v) return string.format("%d", v) end)
+
+sliderRow(sAim, "Horiz Smooth", 0.2, 2.0, 0.1,
+    function() return CONFIG.SmoothH end,
+    function(v) CONFIG.SmoothH = v end,
+    function(v) return string.format("%.1fx", v) end)
+
+sliderRow(sAim, "Vert Smooth", 0.2, 2.0, 0.1,
+    function() return CONFIG.SmoothV end,
+    function(v) CONFIG.SmoothV = v end,
+    function(v) return string.format("%.1fx", v) end)
+
+-- AIM PART
+local sPart = section("AIM PART")
+local parts = {"Head", "HumanoidRootPart", "Torso", "UpperTorso"}
+for _, p in ipairs(parts) do
+    local row = mk("Frame", {Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, ZIndex = 14}, sPart)
+    local b = mk("TextButton", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = (p == CONFIG.AimPart) and Color3.fromRGB(50, 12, 14) or Color3.fromRGB(24, 10, 12),
+        BorderSizePixel = 0,
+        Text = p,
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = (p == CONFIG.AimPart) and Color3.fromRGB(255, 90, 90) or Color3.fromRGB(230, 210, 210),
+        ZIndex = 14,
+    }, row)
+    corner(b, 6)
+    stroke(b, Color3.fromRGB(255, 40, 40), 1, 0.55)
+    b.MouseButton1Click:Connect(function()
+        CONFIG.AimPart = p
+        for _, c in ipairs(sPart:GetChildren()) do
+            if c:IsA("Frame") then
+                local tb = c:FindFirstChildOfClass("TextButton")
+                if tb then
+                    local sel = (tb.Text == p)
+                    tb.BackgroundColor3 = sel and Color3.fromRGB(50, 12, 14) or Color3.fromRGB(24, 10, 12)
+                    tb.TextColor3 = sel and Color3.fromRGB(255, 90, 90) or Color3.fromRGB(230, 210, 210)
+                end
+            end
+        end
+    end)
+end
+
+-- PRIORITY
+local sPrio = section("TARGET PRIORITY")
+local prios = {
+    {"SCREEN", "Closest to crosshair"},
+    {"WORLD",  "Closest in studs"},
+    {"HEALTH", "Lowest health"},
+}
+for _, pr in ipairs(prios) do
+    local row = mk("Frame", {Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, ZIndex = 14}, sPrio)
+    mk("TextLabel", {
+        Size = UDim2.new(1, -70, 1, 0),
+        BackgroundTransparency = 1,
+        Text = pr[2],
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = Color3.fromRGB(160, 130, 130),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 14,
+    }, row)
+    local b = mk("TextButton", {
+        Size = UDim2.fromOffset(64, 22),
+        Position = UDim2.new(1, -64, 0, 2),
+        BackgroundColor3 = (pr[1] == CONFIG.Priority) and Color3.fromRGB(50, 12, 14) or Color3.fromRGB(24, 10, 12),
+        BorderSizePixel = 0,
+        Text = pr[1],
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = (pr[1] == CONFIG.Priority) and Color3.fromRGB(255, 90, 90) or Color3.fromRGB(230, 210, 210),
+        ZIndex = 14,
+    }, row)
+    corner(b, 6)
+    stroke(b, Color3.fromRGB(255, 40, 40), 1, 0.4)
+    b.MouseButton1Click:Connect(function()
+        CONFIG.Priority = pr[1]
+        for _, c in ipairs(sPrio:GetChildren()) do
+            if c:IsA("Frame") then
+                local tb = c:FindFirstChildOfClass("TextButton")
+                if tb then
+                    local sel = (tb.Text == pr[1])
+                    tb.BackgroundColor3 = sel and Color3.fromRGB(50, 12, 14) or Color3.fromRGB(24, 10, 12)
+                    tb.TextColor3 = sel and Color3.fromRGB(255, 90, 90) or Color3.fromRGB(230, 210, 210)
+                end
+            end
+        end
+    end)
+end
+
+-- ESP
+local sEsp = section("ESP (TAGGED NPCs ONLY)")
+toggleRow(sEsp, "ESP Enabled", function() return CONFIG.EspEnabled end, function(v) CONFIG.EspEnabled = v end)
+toggleRow(sEsp, "Tracer Lines", function() return CONFIG.ShowTracer end, function(v) CONFIG.ShowTracer = v end)
+
+sliderRow(sEsp, "ESP Max Distance", 50, 1000, 10,
+    function() return CONFIG.EspMaxDistance end,
+    function(v) CONFIG.EspMaxDistance = v end,
+    function(v) return string.format("%d", v) end)
+
+-- PRESETS
+local sPreset = section("PRESETS")
+local presetRow = mk("Frame", {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 14}, sPreset)
+mk("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    Padding = UDim.new(0, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, presetRow)
+
+local presets = {
+    {"Snap",     {Smoothness=30, Strength=100, FOV=80}},
+    {"Balanced", {Smoothness=14, Strength=90,  FOV=160}},
+    {"Smooth",   {Smoothness=8,  Strength=70,  FOV=220}},
+    {"Off",      {AimEnabled=false, EspEnabled=false}},
+}
+for _, pre in ipairs(presets) do
+    local b = mk("TextButton", {
+        Size = UDim2.fromOffset(70, 24),
+        BackgroundColor3 = Color3.fromRGB(30, 12, 14),
+        BorderSizePixel = 0,
+        Text = pre[1],
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = Color3.fromRGB(255, 90, 90),
+        ZIndex = 14,
+    }, presetRow)
+    corner(b, 6)
+    stroke(b, Color3.fromRGB(255, 40, 40), 1, 0.4)
+    b.MouseButton1Click:Connect(function()
+        for k, v in pairs(pre[2]) do CONFIG[k] = v end
+        if pre[1] ~= "Off" then
+            CONFIG.AimEnabled = true
+            CONFIG.EspEnabled = true
+        end
+    end)
+end
+
+-- KEYBINDS
+local sKeys = section("KEYBINDS")
+keypickerRow(sKeys, "Toggle Aim", function() return CONFIG.ToggleAimKey end, function(k) CONFIG.ToggleAimKey = k end)
+keypickerRow(sKeys, "Toggle ESP", function() return CONFIG.ToggleEspKey end, function(k) CONFIG.ToggleEspKey = k end)
+keypickerRow(sKeys, "Cycle Priority", function() return CONFIG.CyclePrioKey end, function(k) CONFIG.CyclePrioKey = k end)
+
+-- STATUS
+local sStatus = section("STATUS")
+local statusLbl = mk("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 90),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Code,
+    TextSize = 11,
+    TextColor3 = Color3.fromRGB(200, 160, 160),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    RichText = true,
+    Text = "AIM: OFF\nESP: ON\nTARGET: —\nHEALTH: —\nDIST: —\nIN RANGE: 0\nFPS: 0",
+    ZIndex = 14,
+}, sStatus)
+
+-- ============================================================
+-- CROSSHAIR
+-- ============================================================
+local cross = mk("Frame", {
+    Size = UDim2.fromOffset(6, 6),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.new(0.5, 0, 0.5, 0),
+    BackgroundColor3 = Color3.fromRGB(255, 60, 60),
+    BackgroundTransparency = 0.5,
+    BorderSizePixel = 0,
+    ZIndex = 2,
+}, gui)
+corner(cross, 3)
+
+-- ============================================================
+-- ESP RENDERING (tagged models only)
+-- ============================================================
+local function ensureEsp(m)
+    local e = STATE.espFrames[m]
+    if e then return e end
+    local box = mk("Frame", {
+        BackgroundTransparency = 1,
+        Visible = false,
+        ZIndex = 3,
+    }, espLayer)
+    stroke(box, Color3.fromRGB(255, 40, 40), 1.5, 0.15)
+    corner(box, 3)
+
+    local name = mk("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 14),
+        Position = UDim2.new(0, 0, 0, -16),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Code,
+        TextSize = 11,
+        TextColor3 = Color3.fromRGB(255, 90, 90),
+        Text = m.Name,
+        ZIndex = 4,
+    }, box)
+
+    local hpBar = mk("Frame", {
+        Size = UDim2.new(0, 3, 1, 0),
+        Position = UDim2.new(0, -6, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(50, 12, 14),
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, box)
+    local hpFill = mk("Frame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = Color3.fromRGB(80, 255, 120),
+        BorderSizePixel = 0,
+        ZIndex = 4,
+    }, hpBar)
+
+    local tracer = mk("Frame", {
+        Size = UDim2.new(0, 0, 0, 2),
+        BackgroundColor3 = Color3.fromRGB(255, 40, 40),
+        BackgroundTransparency = 0.3,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 3,
+    }, espLayer)
+
+    e = {box = box, name = name, hpBar = hpBar, hpFill = hpFill, tracer = tracer}
+    STATE.espFrames[m] = e
+    return e
+end
+
+local function cleanupEsp()
+    local alive = {}
+    for m, e in pairs(STATE.espFrames) do
+        if m.Parent and isTargetable(m) then
+            alive[m] = true
+        else
+            e.box:Destroy()
+            e.tracer:Destroy()
+        end
+    end
+    for m in pairs(STATE.espFrames) do
+        if not alive[m] then STATE.espFrames[m] = nil end
+    end
+end
+
+local function updateEsp()
+    if not CONFIG.EspEnabled then
+        for _, e in pairs(STATE.espFrames) do
+            e.box.Visible = false
+            e.tracer.Visible = false
+        end
+        return
+    end
+
+    cleanupEsp()
+
+    local origin = localHRP() and localHRP().Position or camera.CFrame.Position
+    local screenCenter = camera.ViewportSize / 2
+
+    for _, m in ipairs(Workspace:GetDescendants()) do
+        if isTargetable(m) then
+            local aim = getAimPart(m)
+            local hrp = getHRP(m)
+            if aim and hrp then
+                local d = (hrp.Position - origin).Magnitude
+                if d <= CONFIG.EspMaxDistance then
+                    local headSP = w2s(aim.Position + Vector3.new(0, 1.5, 0))
+                    local feetSP = w2s(aim.Position - Vector3.new(0, 3.5, 0))
+                    if headSP and feetSP then
+                        local e = ensureEsp(m)
+                        local h = math.abs(feetSP.Y - headSP.Y)
+                        local w = h * 0.55
+                        e.box.Size = UDim2.fromOffset(w, h)
+                        e.box.Position = UDim2.fromOffset(headSP.X - w/2, headSP.Y)
+                        e.box.Visible = true
+                        e.name.Text = string.format("%s [%d]", m.Name, math.floor(d))
+                        local hum = getHum(m)
+                        if hum then
+                            local ratio = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+                            e.hpFill.Size = UDim2.new(1, 0, ratio, 0)
+                            e.hpFill.Position = UDim2.new(0, 0, 1 - ratio, 0)
+                            e.hpFill.BackgroundColor3 = Color3.fromRGB(
+                                math.floor(255 * (1 - ratio)),
+                                math.floor(255 * ratio),
+                                60
+                            )
+                        end
+                        if CONFIG.ShowTracer then
+                            local sp = w2s(hrp.Position)
+                            if sp then
+                                local dx = sp.X - screenCenter.X
+                                local dy = sp.Y - screenCenter.Y
+                                local len = math.sqrt(dx*dx + dy*dy)
+                                local ang = math.deg(math.atan2(dy, dx))
+                                e.tracer.Size = UDim2.fromOffset(len, 2)
+                                e.tracer.Position = UDim2.fromOffset(screenCenter.X, screenCenter.Y)
+                                e.tracer.Rotation = ang
+                                e.tracer.Visible = true
+                            end
+                        else
+                            e.tracer.Visible = false
+                        end
+                    else
+                        local e = STATE.espFrames[m]
+                        if e then
+                            e.box.Visible = false
+                            e.tracer.Visible = false
+                        end
+                    end
+                else
+                    local e = STATE.espFrames[m]
+                    if e then
+                        e.box.Visible = false
+                        e.tracer.Visible = false
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- TARGETING
+-- ============================================================
+local function collectTargets()
+    local list = {}
+    for _, d in ipairs(Works
