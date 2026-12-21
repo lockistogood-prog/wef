@@ -1,7 +1,7 @@
 
--- LUNYX RAGE GUI
--- Roblox Studio / StarterPlayer / StarterPlayerScripts
--- LocalScript
+-- LUNYX | KEYBIND + ESP MODULE
+-- Roblox Studio LocalScript
+-- Add after your existing GUI creation code.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,362 +10,294 @@ local RunService = game:GetService("RunService")
 local Player = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
-local Settings = {
+local Config = {
     Aim = false,
-    AimSmooth = 12,
-    AimFOV = 180,
-
-    Spin = false,
-    SpinSpeed = 900,
-
-    Flight = false,
-    FlightSpeed = 65,
-
-    Speed = false,
-    WalkSpeed = 40,
-
-    Noclip = false
+    InstantLock = true,
+    NameESP = true,
+    SkeletonESP = false,
+    LineESP = false,
+    ShowAuthorizedPlayersOnly = true
 }
 
-local Character, Humanoid, Root
-local OriginalCollisions = {}
-local FlightVelocity, FlightGyro
+local Keybinds = {
+    Aim = Enum.KeyCode.Q,
+    Spin = Enum.KeyCode.E,
+    Flight = Enum.KeyCode.F,
+    Speed = Enum.KeyCode.G,
+    Noclip = Enum.KeyCode.N,
+    NameESP = Enum.KeyCode.Z,
+    SkeletonESP = Enum.KeyCode.X,
+    LineESP = Enum.KeyCode.C,
+    GUI = Enum.KeyCode.RightShift
+}
 
-local function UpdateCharacter(char)
-    Character = char
-    Humanoid = char:WaitForChild("Humanoid")
-    Root = char:WaitForChild("HumanoidRootPart")
-    OriginalCollisions = {}
+local ListeningForKey = nil
 
-    if Settings.Speed then
-        Humanoid.WalkSpeed = Settings.WalkSpeed
-    end
-end
+-- KEYBIND EDITOR
 
-UpdateCharacter(Player.Character or Player.CharacterAdded:Wait())
-
-local function RestoreCollisions()
-    for part, original in pairs(OriginalCollisions) do
-        if part and part.Parent then
-            part.CanCollide = original
+local function SetKeybind(action, key)
+    for otherAction, otherKey in pairs(Keybinds) do
+        if otherAction ~= action and otherKey == key then
+            warn("That key is already assigned.")
+            return false
         end
     end
-    table.clear(OriginalCollisions)
+
+    Keybinds[action] = key
+    return true
 end
 
-local function SetNoclip(enabled)
-    Settings.Noclip = enabled
-
-    if not enabled then
-        RestoreCollisions()
-    end
-end
-
-local function StopFlight()
-    if FlightVelocity then
-        FlightVelocity:Destroy()
-        FlightVelocity = nil
-    end
-
-    if FlightGyro then
-        FlightGyro:Destroy()
-        FlightGyro = nil
-    end
-end
-
-local function StartFlight()
-    if not Root then return end
-
-    StopFlight()
-
-    FlightVelocity = Instance.new("BodyVelocity")
-    FlightVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-    FlightVelocity.Velocity = Vector3.zero
-    FlightVelocity.Parent = Root
-
-    FlightGyro = Instance.new("BodyGyro")
-    FlightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-    FlightGyro.P = 9000
-    FlightGyro.Parent = Root
-end
-
--- GUI
-
-local GUI = Instance.new("ScreenGui")
-GUI.Name = "LunyxRageGUI"
-GUI.ResetOnSpawn = false
-GUI.Parent = Player:WaitForChild("PlayerGui")
-
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(330, 490)
-Main.Position = UDim2.new(0, 40, 0.5, -245)
-Main.BackgroundColor3 = Color3.fromRGB(17, 17, 23)
-Main.BorderSizePixel = 0
-Main.Parent = GUI
-
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
-
-local Stroke = Instance.new("UIStroke")
-Stroke.Color = Color3.fromRGB(190, 30, 55)
-Stroke.Thickness = 2
-Stroke.Parent = Main
-
-local Header = Instance.new("TextLabel")
-Header.Size = UDim2.new(1, 0, 0, 48)
-Header.BackgroundColor3 = Color3.fromRGB(35, 15, 24)
-Header.Text = "LUNYX | RAGE CONTROL"
-Header.TextColor3 = Color3.fromRGB(255, 65, 90)
-Header.Font = Enum.Font.GothamBold
-Header.TextSize = 17
-Header.Parent = Main
-
-Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 10)
-
-local Scroll = Instance.new("ScrollingFrame")
-Scroll.Position = UDim2.fromOffset(10, 58)
-Scroll.Size = UDim2.new(1, -20, 1, -68)
-Scroll.BackgroundTransparency = 1
-Scroll.BorderSizePixel = 0
-Scroll.ScrollBarThickness = 4
-Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Scroll.Parent = Main
-
-local Layout = Instance.new("UIListLayout")
-Layout.Padding = UDim.new(0, 9)
-Layout.SortOrder = Enum.SortOrder.LayoutOrder
-Layout.Parent = Scroll
-
-local function MakeButton(name, callback)
+local function CreateKeybindButton(action, parent)
     local Button = Instance.new("TextButton")
-    Button.Size = UDim2.new(1, -8, 0, 37)
-    Button.BackgroundColor3 = Color3.fromRGB(35, 35, 44)
+    Button.Size = UDim2.new(1, -8, 0, 34)
+    Button.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
     Button.TextColor3 = Color3.new(1, 1, 1)
-    Button.TextSize = 13
-    Button.Font = Enum.Font.GothamSemibold
-    Button.Text = name
-    Button.Parent = Scroll
-
-    Instance.new("UICorner", Button).CornerRadius = UDim.new(0, 6)
-
-    Button.MouseButton1Click:Connect(callback)
-
-    return Button
-end
-
-local function MakeSlider(name, min, max, default, callback)
-    local Container = Instance.new("Frame")
-    Container.Size = UDim2.new(1, -8, 0, 58)
-    Container.BackgroundColor3 = Color3.fromRGB(29, 29, 38)
-    Container.Parent = Scroll
-
-    Instance.new("UICorner", Container).CornerRadius = UDim.new(0, 6)
-
-    local Label = Instance.new("TextLabel")
-    Label.Size = UDim2.new(1, -12, 0, 25)
-    Label.Position = UDim2.fromOffset(8, 0)
-    Label.BackgroundTransparency = 1
-    Label.TextColor3 = Color3.new(1, 1, 1)
-    Label.Font = Enum.Font.Gotham
-    Label.TextSize = 12
-    Label.TextXAlignment = Enum.TextXAlignment.Left
-    Label.Parent = Container
-
-    local Track = Instance.new("TextButton")
-    Track.Size = UDim2.new(1, -16, 0, 8)
-    Track.Position = UDim2.fromOffset(8, 37)
-    Track.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
-    Track.Text = ""
-    Track.AutoButtonColor = false
-    Track.Parent = Container
-
-    local Fill = Instance.new("Frame")
-    Fill.BackgroundColor3 = Color3.fromRGB(220, 35, 65)
-    Fill.BorderSizePixel = 0
-    Fill.Parent = Track
-
-    local dragging = false
-
-    local function SetValue(value)
-        value = math.clamp(value, min, max)
-        value = math.floor(value * 10 + 0.5) / 10
-
-        local alpha = (value - min) / (max - min)
-        Fill.Size = UDim2.fromScale(alpha, 1)
-        Label.Text = name .. ": " .. tostring(value)
-
-        callback(value)
-    end
-
-    local function Update(input)
-        local alpha = math.clamp(
-            (input.Position.X - Track.AbsolutePosition.X)
-            / Track.AbsoluteSize.X, 0, 1
-        )
-
-        SetValue(min + (max - min) * alpha)
-    end
-
-    Track.MouseButton1Down:Connect(function()
-        dragging = true
-        Update({Position = UIS:GetMouseLocation()})
-    end)
-
-    UIS.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            Update(input)
-        end
-    end)
-
-    UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
-        end
-    end)
-
-    SetValue(default)
-end
-
-local function Toggle(name, key, callback)
-    local Button
+    Button.Font = Enum.Font.Gotham
+    Button.TextSize = 12
+    Button.Parent = parent
 
     local function Refresh()
-        Button.Text = name .. ": " ..
-            (Settings[key] and "ON" or "OFF")
-
-        Button.BackgroundColor3 = Settings[key]
-            and Color3.fromRGB(130, 25, 45)
-            or Color3.fromRGB(35, 35, 44)
+        Button.Text = action .. " : " ..
+            Keybinds[action].Name
     end
-
-    Button = MakeButton(name, function()
-        Settings[key] = not Settings[key]
-        Refresh()
-
-        if callback then
-            callback(Settings[key])
-        end
-    end)
 
     Refresh()
+
+    Button.MouseButton1Click:Connect(function()
+        ListeningForKey = action
+        Button.Text = "PRESS A KEY..."
+    end)
+
+    return Refresh
 end
 
--- AIM ASSIST
--- Targets other replicated players in the same server.
--- Camera assistance only; weapon integration is separate.
+local KeybindWindow = Instance.new("Frame")
+KeybindWindow.Size = UDim2.fromOffset(250, 350)
+KeybindWindow.Position = UDim2.new(0, 390, 0.5, -175)
+KeybindWindow.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+KeybindWindow.Visible = false
+KeybindWindow.Parent = script.Parent
 
-local function GetTarget()
-    local closest = nil
-    local shortestDistance = Settings.AimFOV
-    local center = Camera.ViewportSize / 2
+local KeyLayout = Instance.new("UIListLayout")
+KeyLayout.Padding = UDim.new(0, 5)
+KeyLayout.Parent = KeybindWindow
 
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {Character}
+local KeyTitle = Instance.new("TextLabel")
+KeyTitle.Size = UDim2.new(1, 0, 0, 35)
+KeyTitle.BackgroundColor3 = Color3.fromRGB(120, 20, 45)
+KeyTitle.Text = "KEYBIND EDITOR"
+KeyTitle.TextColor3 = Color3.new(1, 1, 1)
+KeyTitle.Parent = KeybindWindow
+KeyTitle.LayoutOrder = 0
 
-    for _, target in ipairs(Players:GetPlayers()) do
-        if target ~= Player and target.Character then
-            local char = target.Character
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            local part = char:FindFirstChild("Head")
+local RefreshButtons = {}
 
-            local sameTeam = Player.Team ~= nil
-                and target.Team == Player.Team
+local Actions = {
+    "Aim", "Spin", "Flight", "Speed",
+    "Noclip", "NameESP", "SkeletonESP",
+    "LineESP", "GUI"
+}
 
-            if hum and hum.Health > 0 and part and not sameTeam then
-                local screen, visible =
-                    Camera:WorldToViewportPoint(part.Position)
+for index, action in ipairs(Actions) do
+    RefreshButtons[action] =
+        CreateKeybindButton(action, KeybindWindow)
 
-                if visible and screen.Z > 0 then
-                    local distance = (
-                        Vector2.new(screen.X, screen.Y) - center
-                    ).Magnitude
-
-                    if distance < shortestDistance then
-                        local direction =
-                            part.Position - Camera.CFrame.Position
-
-                        local result = workspace:Raycast(
-                            Camera.CFrame.Position,
-                            direction,
-                            params
-                        )
-
-                        if result and result.Instance:IsDescendantOf(char)
-                            or not result then
-                            shortestDistance = distance
-                            closest = part
-                        end
-                    end
-                end
-            end
+    -- Maintain ordering.
+    local child = KeybindWindow:GetChildren()
+    for _, item in ipairs(child) do
+        if item:IsA("TextButton") then
+            item.LayoutOrder = index
         end
     end
-
-    return closest
 end
 
-Toggle("AIM ASSIST", "Aim")
+local function ToggleAction(action)
+    if action == "Aim" then
+        Config.Aim = not Config.Aim
 
-MakeSlider("Aim Smoothness", 1, 30, 12, function(v)
-    Settings.AimSmooth = v
-end)
+    elseif action == "Spin" then
+        Settings.Spin = not Settings.Spin
 
-MakeSlider("Aim FOV", 20, 500, 180, function(v)
-    Settings.AimFOV = v
-end)
+    elseif action == "Flight" then
+        Settings.Flight = not Settings.Flight
 
--- SPINBOT
+        if Settings.Flight then
+            StartFlight()
+        else
+            StopFlight()
+        end
 
-Toggle("SPINBOT", "Spin")
+    elseif action == "Speed" then
+        Settings.Speed = not Settings.Speed
 
-MakeSlider("Spin Speed", 1, 3600, 900, function(v)
-    Settings.SpinSpeed = v
-end)
+        if Humanoid then
+            Humanoid.WalkSpeed =
+                Settings.Speed and Settings.WalkSpeed or 16
+        end
 
--- FLIGHT
+    elseif action == "Noclip" then
+        SetNoclip(not Settings.Noclip)
 
-Toggle("FLIGHT", "Flight", function(enabled)
-    if enabled then
-        StartFlight()
-    else
-        StopFlight()
+    elseif action == "NameESP" then
+        Config.NameESP = not Config.NameESP
+
+    elseif action == "SkeletonESP" then
+        Config.SkeletonESP = not Config.SkeletonESP
+
+    elseif action == "LineESP" then
+        Config.LineESP = not Config.LineESP
+
+    elseif action == "GUI" then
+        Main.Visible = not Main.Visible
+        KeybindWindow.Visible = Main.Visible
     end
-end)
+end
 
-MakeSlider("Flight Speed", 10, 200, 65, function(v)
-    Settings.FlightSpeed = v
-end)
-
--- SPEED
-
-Toggle("SPEED", "Speed", function(enabled)
-    if Humanoid then
-        Humanoid.WalkSpeed = enabled and Settings.WalkSpeed or 16
-    end
-end)
-
-MakeSlider("Walk Speed", 16, 150, 40, function(v)
-    Settings.WalkSpeed = v
-
-    if Settings.Speed and Humanoid then
-        Humanoid.WalkSpeed = v
-    end
-end)
-
--- NOCLIP
-
-Toggle("NOCLIP", "Noclip", function(enabled)
-    SetNoclip(enabled)
-end)
-
--- MAIN UPDATE
-
-RunService.RenderStepped:Connect(function(dt)
-    if not Character or not Humanoid or not Root then
+UIS.InputBegan:Connect(function(input, processed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then
         return
     end
 
-    if Settings.Aim then
+    if ListeningForKey then
+        if input.KeyCode == Enum.KeyCode.Escape then
+            ListeningForKey = nil
+        elseif input.KeyCode ~= Enum.KeyCode.Unknown then
+            if SetKeybind(ListeningForKey, input.KeyCode) then
+                if RefreshButtons[ListeningForKey] then
+                    RefreshButtons[ListeningForKey]()
+                end
+            end
+
+            ListeningForKey = nil
+        end
+
+        return
+    end
+
+    if processed then return end
+
+    for action, key in pairs(Keybinds) do
+        if input.KeyCode == key then
+            ToggleAction(action)
+            break
+        end
+    end
+end)
+
+-- KEYBIND WINDOW BUTTON
+
+local OpenKeybinds = Instance.new("TextButton")
+OpenKeybinds.Size = UDim2.new(1, -8, 0, 35)
+OpenKeybinds.BackgroundColor3 = Color3.fromRGB(120, 20, 45)
+OpenKeybinds.TextColor3 = Color3.new(1, 1, 1)
+OpenKeybinds.Text = "OPEN KEYBIND EDITOR"
+OpenKeybinds.Parent = Scroll
+
+OpenKeybinds.MouseButton1Click:Connect(function()
+    KeybindWindow.Visible = not KeybindWindow.Visible
+end)
+
+-- INSTANT LOCK SETTING
+-- Set Settings.AimSmooth to a high value for fast
+-- camera response; instant mode bypasses interpolation.
+
+local function GetAimAlpha(dt)
+    if Config.InstantLock then
+        return 1
+    end
+
+    return 1 - math.exp(-Settings.AimSmooth * dt)
+end
+
+-- PLAYER VISIBILITY / AUTHORIZATION
+-- Your server should supply this eligibility attribute.
+-- Only authorized characters are displayed.
+
+local function IsAuthorized(target)
+    if target == Player then return false end
+    if not target.Character then return false end
+
+    if not Config.ShowAuthorizedPlayersOnly then
+        return true
+    end
+
+    return target:GetAttribute("AllowCombatOverlay") == true
+end
+
+-- NAME ESP
+-- Uses Roblox BillboardGui and only authorized characters.
+
+local NameObjects = {}
+
+local function RemoveNameESP(target)
+    if NameObjects[target] then
+        NameObjects[target]:Destroy()
+        NameObjects[target] = nil
+    end
+end
+
+local function CreateNameESP(target)
+    if not IsAuthorized(target) then
+        RemoveNameESP(target)
+        return
+    end
+
+    local character = target.Character
+    if not character then return end
+
+    local head = character:FindFirstChild("Head")
+    if not head then return end
+
+    if NameObjects[target] then return end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "LunyxNameESP"
+    billboard.Size = UDim2.fromOffset(160, 35)
+    billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+    billboard.AlwaysOnTop = false
+    billboard.Adornee = head
+    billboard.Parent = head
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.Text = target.DisplayName
+    label.TextColor3 = Color3.fromRGB(255, 70, 90)
+    label.TextStrokeTransparency = 0.2
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 13
+    label.Parent = billboard
+
+    NameObjects[target] = billboard
+end
+
+-- CLEANUP
+
+local function RefreshESP()
+    for _, target in ipairs(Players:GetPlayers()) do
+        if Config.NameESP then
+            CreateNameESP(target)
+        else
+            RemoveNameESP(target)
+        end
+    end
+end
+
+Players.PlayerRemoving:Connect(RemoveNameESP)
+
+Players.PlayerAdded:Connect(function(target)
+    target.CharacterAdded:Connect(function()
+        task.wait(0.5)
+        RefreshESP()
+    end)
+end)
+
+-- UPDATE
+
+RunService.RenderStepped:Connect(function(dt)
+    RefreshESP()
+
+    if Config.Aim and GetTarget then
         local target = GetTarget()
 
         if target and target.Parent then
@@ -374,120 +306,12 @@ RunService.RenderStepped:Connect(function(dt)
                 target.Position
             )
 
-            local alpha = 1 - math.exp(-Settings.AimSmooth * dt)
-            Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
-        end
-    end
-
-    if Settings.Spin then
-        Root.CFrame = Root.CFrame * CFrame.Angles(
-            0,
-            math.rad(Settings.SpinSpeed) * dt,
-            0
-        )
-    end
-
-    if Settings.Flight and FlightVelocity and FlightGyro then
-        local move = Vector3.zero
-
-        if UIS:IsKeyDown(Enum.KeyCode.W) then
-            move += Camera.CFrame.LookVector
-        end
-
-        if UIS:IsKeyDown(Enum.KeyCode.S) then
-            move -= Camera.CFrame.LookVector
-        end
-
-        if UIS:IsKeyDown(Enum.KeyCode.D) then
-            move += Camera.CFrame.RightVector
-        end
-
-        if UIS:IsKeyDown(Enum.KeyCode.A) then
-            move -= Camera.CFrame.RightVector
-        end
-
-        if UIS:IsKeyDown(Enum.KeyCode.Space) then
-            move += Vector3.yAxis
-        end
-
-        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
-            move -= Vector3.yAxis
-        end
-
-        FlightVelocity.Velocity =
-            move.Magnitude > 0
-            and move.Unit * Settings.FlightSpeed
-            or Vector3.zero
-
-        FlightGyro.CFrame = Camera.CFrame
-    end
-
-    if Settings.Noclip then
-        for _, part in ipairs(Character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if OriginalCollisions[part] == nil then
-                    OriginalCollisions[part] = part.CanCollide
-                end
-
-                part.CanCollide = false
-            end
+            Camera.CFrame = Camera.CFrame:Lerp(
+                desired,
+                GetAimAlpha(dt)
+            )
         end
     end
 end)
 
--- RESPAWN
-
-Player.CharacterAdded:Connect(function(char)
-    StopFlight()
-    RestoreCollisions()
-
-    Settings.Flight = false
-    Settings.Noclip = false
-    Settings.Speed = false
-    Settings.Spin = false
-    Settings.Aim = false
-
-    UpdateCharacter(char)
-end)
-
--- DRAGGABLE WINDOW
-
-local dragging = false
-local dragStart, startPosition
-
-Header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = true
-        dragStart = input.Position
-        startPosition = Main.Position
-    end
-end)
-
-UIS.InputChanged:Connect(function(input)
-    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local delta = input.Position - dragStart
-
-        Main.Position = UDim2.new(
-            startPosition.X.Scale,
-            startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale,
-            startPosition.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = false
-    end
-end)
-
--- RIGHT SHIFT TOGGLE
-
-UIS.InputBegan:Connect(function(input, processed)
-    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
-        Main.Visible = not Main.Visible
-    end
-end)
-
-print("[LUNYX] RAGE GUI initialized.")
+print("[LUNYX] Keybind and authorized Name ESP module loaded.")
