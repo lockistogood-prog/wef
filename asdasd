@@ -1,0 +1,232 @@
+--[[
+    CRIMSON COMBAT SUITE
+    Version: 1.0
+    Platform: Roblox Studio
+    FPS + TPS
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local Settings = {
+    ESP = false,
+    Names = true,
+    Distance = true,
+    Health = true,
+    TeamCheck = false,
+
+    AimAssist = false,
+    Smoothness = 15,
+    FOV = 150
+}
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "CrimsonCombat"
+GUI.ResetOnSpawn = false
+GUI.Parent = Player.PlayerGui
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(550, 370)
+Main.Position = UDim2.new(0.5, -275, 0.5, -185)
+Main.BackgroundColor3 = Color3.fromRGB(10, 10, 13)
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 12)
+Corner.Parent = Main
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(255, 25, 55)
+Stroke.Thickness = 2
+Stroke.Parent = Main
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 55)
+Title.BackgroundColor3 = Color3.fromRGB(25, 8, 12)
+Title.Text = "CRIMSON  //  COMBAT SUITE"
+Title.TextColor3 = Color3.fromRGB(255, 40, 65)
+Title.TextSize = 20
+Title.Font = Enum.Font.GothamBold
+Title.Parent = Main
+
+local function CreateButton(text, position, callback)
+    local Button = Instance.new("TextButton")
+
+    Button.Size = UDim2.fromOffset(210, 38)
+    Button.Position = position
+    Button.BackgroundColor3 = Color3.fromRGB(35, 12, 17)
+    Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Button.Text = text
+    Button.TextSize = 13
+    Button.Font = Enum.Font.GothamBold
+    Button.Parent = Main
+
+    local C = Instance.new("UICorner")
+    C.CornerRadius = UDim.new(0, 7)
+    C.Parent = Button
+
+    Button.MouseButton1Click:Connect(callback)
+
+    return Button
+end
+
+local ESPButton = CreateButton(
+    "ESP: OFF",
+    UDim2.fromOffset(25, 85),
+    function()
+        Settings.ESP = not Settings.ESP
+        ESPButton.Text = "ESP: " ..
+            (Settings.ESP and "ON" or "OFF")
+    end
+)
+
+local NameButton = CreateButton(
+    "NAMES: ON",
+    UDim2.fromOffset(25, 135),
+    function()
+        Settings.Names = not Settings.Names
+        NameButton.Text = "NAMES: " ..
+            (Settings.Names and "ON" or "OFF")
+    end
+)
+
+local DistanceButton = CreateButton(
+    "DISTANCE: ON",
+    UDim2.fromOffset(25, 185),
+    function()
+        Settings.Distance = not Settings.Distance
+        DistanceButton.Text = "DISTANCE: " ..
+            (Settings.Distance and "ON" or "OFF")
+    end
+)
+
+local HealthButton = CreateButton(
+    "HEALTH: ON",
+    UDim2.fromOffset(25, 235),
+    function()
+        Settings.Health = not Settings.Health
+        HealthButton.Text = "HEALTH: " ..
+            (Settings.Health and "ON" or "OFF")
+    end
+)
+
+local Info = Instance.new("TextLabel")
+Info.Size = UDim2.fromOffset(255, 200)
+Info.Position = UDim2.fromOffset(270, 100)
+Info.BackgroundTransparency = 1
+Info.TextColor3 = Color3.fromRGB(255, 65, 85)
+Info.TextSize = 14
+Info.Font = Enum.Font.Gotham
+Info.TextXAlignment = Enum.TextXAlignment.Left
+Info.TextYAlignment = Enum.TextYAlignment.Top
+Info.Text = [[
+CRIMSON SYSTEM
+
+VERSION: 1.0
+MODE: FPS / TPS
+
+ESP MODULE: READY
+GUI MODULE: ACTIVE
+
+SMOOTHNESS: 15
+FOV: 150
+
+STATUS: ONLINE
+]]
+Info.Parent = Main
+
+-- Draggable interface
+
+local Dragging = false
+local DragStart
+local StartPosition
+
+Title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if Dragging and
+       input.UserInputType == Enum.UserInputType.MouseMovement then
+
+        local Delta = input.Position - DragStart
+
+        Main.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + Delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + Delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        Dragging = false
+    end
+end)
+
+-- ESP
+
+local Highlights = {}
+
+local function RemoveESP(player)
+    if Highlights[player] then
+        Highlights[player]:Destroy()
+        Highlights[player] = nil
+    end
+end
+
+local function UpdateESP()
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target ~= Player then
+            local Character = target.Character
+
+            if Settings.ESP and Character then
+                if not Highlights[target] then
+                    local Highlight = Instance.new("Highlight")
+
+                    Highlight.FillColor =
+                        Color3.fromRGB(255, 20, 55)
+
+                    Highlight.OutlineColor =
+                        Color3.fromRGB(255, 90, 110)
+
+                    Highlight.FillTransparency = 0.65
+                    Highlight.Parent = Character
+
+                    Highlights[target] = Highlight
+                end
+
+                Highlights[target].Adornee = Character
+            else
+                RemoveESP(target)
+            end
+        end
+    end
+end
+
+Players.PlayerRemoving:Connect(RemoveESP)
+
+RunService.RenderStepped:Connect(UpdateESP)
+
+-- GUI visibility
+
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+print("[CRIMSON] Combat Suite initialized.")
