@@ -1,589 +1,474 @@
-
--- LUNYX CRIMSON CONTROL V3
--- Roblox Studio LocalScript
--- Supports R6 and R15
--- First-person and third-person
--- Player targeting requires server-set LunyxTarget attribute.
+-- LUNYX CONTROL CENTER V4
+-- Roblox Studio / your own experience only
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
 
-local old = playerGui:FindFirstChild("LunyxCrimson")
-if old then old:Destroy() end
+local Settings = {
+    Aim = false,
+    ESP = false,
+    Speed = false,
+    Fly = false,
+    Noclip = false,
 
-local config = {
-    speed = false,
-    flight = false,
-    spin = false,
-    noclip = false,
-    aim = false,
-    esp = false,
+    AimRange = 500,
+    AimSmoothness = 100,
+    WalkSpeed = 32,
+    FlySpeed = 65,
 
-    speedValue = 32,
-    flightValue = 45,
-    spinValue = 360,
-    smoothness = 50,
-    fov = 150,
-    targetPart = "Head"
-}
-
-local keys = {
-    speed = Enum.KeyCode.G,
-    flight = Enum.KeyCode.F,
-    spin = Enum.KeyCode.B,
-    noclip = Enum.KeyCode.N,
-    aim = Enum.KeyCode.Q,
-    esp = Enum.KeyCode.E,
-    menu = Enum.KeyCode.RightShift
+    Keys = {
+        Aim = Enum.KeyCode.Q,
+        ESP = Enum.KeyCode.E,
+        Speed = Enum.KeyCode.G,
+        Fly = Enum.KeyCode.F,
+        Noclip = Enum.KeyCode.N
+    }
 }
 
 local character, humanoid, root
-local velocity, gyro
-local collisionCache = {}
-local waitingForKey
-local buttons = {}
-local sliders = {}
-local espObjects = {}
-local sliderDragging
+local flying = false
+local bodyVelocity, bodyGyro
+local highlights = {}
+local billboards = {}
+local connections = {}
+local listeningFor = nil
 
 local function getCharacter()
-    character = player.Character or player.CharacterAdded:Wait()
-    humanoid = character:WaitForChild("Humanoid")
-    root = character:WaitForChild("HumanoidRootPart")
+    character = Player.Character
+    humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    root = character and character:FindFirstChild("HumanoidRootPart")
 end
 
 getCharacter()
-
-player.CharacterAdded:Connect(function()
+Player.CharacterAdded:Connect(function()
     task.wait(0.5)
     getCharacter()
-    collisionCache = {}
 end)
 
 -- GUI
 local gui = Instance.new("ScreenGui")
-gui.Name = "LunyxCrimson"
+gui.Name = "LunyxControlCenter"
 gui.ResetOnSpawn = false
-gui.Parent = playerGui
+gui.Parent = Player:WaitForChild("PlayerGui")
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(370, 600)
-main.Position = UDim2.new(0.5, -185, 0.5, -300)
-main.BackgroundColor3 = Color3.fromRGB(17, 17, 25)
+main.Size = UDim2.fromOffset(390, 490)
+main.Position = UDim2.new(0.5, -195, 0.5, -245)
+main.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
 main.BorderSizePixel = 0
 main.Parent = gui
 
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = main
 
-local outline = Instance.new("UIStroke")
-outline.Color = Color3.fromRGB(190, 30, 65)
-outline.Thickness = 2
-outline.Parent = main
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(180, 35, 65)
+stroke.Thickness = 2
+stroke.Parent = main
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 45)
-title.BackgroundColor3 = Color3.fromRGB(120, 20, 45)
-title.Text = "LUNYX | CRIMSON CONTROL V3"
+title.BackgroundColor3 = Color3.fromRGB(65, 15, 30)
+title.Text = "LUNYX CONTROL CENTER V4"
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
-title.TextSize = 14
+title.TextSize = 17
 title.Parent = main
 
-Instance.new("UICorner", title).CornerRadius = UDim.new(0, 12)
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 12)
+titleCorner.Parent = title
 
 -- Drag window
-local dragging = false
-local dragStart
-local startPosition
+do
+    local dragging = false
+    local dragStart, startPosition
 
-title.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = true
-        dragStart = input.Position
-        startPosition = main.Position
-    end
-end)
+    title.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPosition = main.Position
+        end
+    end)
 
-UIS.InputChanged:Connect(function(input)
-    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local delta = input.Position - dragStart
-        main.Position = UDim2.new(
-            startPosition.X.Scale,
-            startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale,
-            startPosition.Y.Offset + delta.Y
-        )
-    end
-end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            main.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
 
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = false
-        sliderDragging = nil
-    end
-end)
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+end
 
--- Scroll area
-local scroll = Instance.new("ScrollingFrame")
-scroll.Position = UDim2.fromOffset(10, 55)
-scroll.Size = UDim2.new(1, -20, 1, -65)
-scroll.BackgroundTransparency = 1
-scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 4
-scroll.CanvasSize = UDim2.new()
-scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scroll.Parent = main
+local content = Instance.new("ScrollingFrame")
+content.Position = UDim2.fromOffset(10, 55)
+content.Size = UDim2.new(1, -20, 1, -65)
+content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 4
+content.CanvasSize = UDim2.fromOffset(0, 650)
+content.Parent = main
 
 local layout = Instance.new("UIListLayout")
 layout.Padding = UDim.new(0, 8)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = scroll
+layout.Parent = content
 
-local function section(text)
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -8, 0, 27)
-    l.BackgroundTransparency = 1
-    l.Text = text
-    l.TextColor3 = Color3.fromRGB(255, 90, 120)
-    l.Font = Enum.Font.GothamBold
-    l.TextSize = 13
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Parent = scroll
+local function makeButton(text, callback)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, -5, 0, 36)
+    button.BackgroundColor3 = Color3.fromRGB(42, 42, 55)
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.TextSize = 13
+    button.Font = Enum.Font.GothamSemibold
+    button.Text = text
+    button.Parent = content
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 7)
+    c.Parent = button
+
+    button.MouseButton1Click:Connect(callback)
+    return button
 end
 
-local function makeButton(text)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -8, 0, 35)
-    b.BackgroundColor3 = Color3.fromRGB(43, 43, 58)
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamSemibold
-    b.TextSize = 12
-    b.Text = text
-    b.Parent = scroll
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
-    return b
-end
-
-local function refreshToggle(name)
-    local b = buttons[name]
-    if not b then return end
-
-    b.Text = name:upper() .. " : " ..
-        (config[name] and "ON" or "OFF") ..
-        "  [" .. keys[name].Name .. "]"
-
-    b.BackgroundColor3 = config[name]
-        and Color3.fromRGB(140, 25, 50)
-        or Color3.fromRGB(43, 43, 58)
-end
-
-local function toggle(name)
-    config[name] = not config[name]
-    refreshToggle(name)
-end
-
-local function addToggle(name)
-    buttons[name] = makeButton("")
-    refreshToggle(name)
-
-    buttons[name].Activated:Connect(function()
-        toggle(name)
-    end)
-end
-
--- Actual draggable slider
-local function addSlider(labelText, setting, minValue, maxValue)
+local function makeSlider(label, minimum, maximum, initial, callback)
     local holder = Instance.new("Frame")
-    holder.Size = UDim2.new(1, -8, 0, 52)
-    holder.BackgroundTransparency = 1
-    holder.Parent = scroll
+    holder.Size = UDim2.new(1, -5, 0, 57)
+    holder.BackgroundColor3 = Color3.fromRGB(35, 35, 47)
+    holder.Parent = content
 
-    local valueLabel = Instance.new("TextLabel")
-    valueLabel.Size = UDim2.new(1, 0, 0, 20)
-    valueLabel.BackgroundTransparency = 1
-    valueLabel.TextColor3 = Color3.new(1, 1, 1)
-    valueLabel.TextXAlignment = Enum.TextXAlignment.Left
-    valueLabel.Font = Enum.Font.Gotham
-    valueLabel.TextSize = 12
-    valueLabel.Parent = holder
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 7)
+    c.Parent = holder
 
-    local bar = Instance.new("Frame")
-    bar.Position = UDim2.fromOffset(0, 29)
-    bar.Size = UDim2.new(1, 0, 0, 12)
-    bar.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
+    local text = Instance.new("TextLabel")
+    text.Position = UDim2.fromOffset(9, 3)
+    text.Size = UDim2.new(1, -18, 0, 22)
+    text.BackgroundTransparency = 1
+    text.TextColor3 = Color3.new(1, 1, 1)
+    text.TextXAlignment = Enum.TextXAlignment.Left
+    text.Font = Enum.Font.Gotham
+    text.TextSize = 12
+    text.Parent = holder
+
+    local bar = Instance.new("TextButton")
+    bar.Position = UDim2.fromOffset(10, 34)
+    bar.Size = UDim2.new(1, -20, 0, 9)
+    bar.BackgroundColor3 = Color3.fromRGB(75, 75, 90)
+    bar.Text = ""
+    bar.AutoButtonColor = false
     bar.Parent = holder
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
     local fill = Instance.new("Frame")
-    fill.BackgroundColor3 = Color3.fromRGB(190, 30, 65)
-    fill.BorderSizePixel = 0
+    fill.BackgroundColor3 = Color3.fromRGB(210, 35, 75)
+    fill.Size = UDim2.new(0, 0, 1, 0)
     fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(17, 17)
-    knob.AnchorPoint = Vector2.new(0.5, 0.5)
-    knob.BackgroundColor3 = Color3.new(1, 1, 1)
-    knob.Parent = bar
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+    local current = initial
+    local active = false
 
-    local function setValue(x)
-        local ratio = math.clamp(
-            (x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X,
+    local function update(inputX)
+        local percent = math.clamp(
+            (inputX - bar.AbsolutePosition.X) / bar.AbsoluteSize.X,
             0, 1
         )
 
-        local value = math.floor(
-            minValue + ratio * (maxValue - minValue) + 0.5
-        )
+        current = math.floor(minimum + (maximum - minimum) * percent)
+        fill.Size = UDim2.new(percent, 0, 1, 0)
+        text.Text = label .. ": " .. current
+        callback(current)
+    end
 
-        config[setting] = value
-        fill.Size = UDim2.new(ratio, 0, 1, 0)
-        knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+    update(bar.AbsolutePosition.X +
+        ((initial - minimum) / (maximum - minimum)) * bar.AbsoluteSize.X)
 
-        valueLabel.Text = labelText .. ": " .. value
+    bar.MouseButton1Down:Connect(function()
+        active = true
+        update(UIS:GetMouseLocation().X)
+    end)
 
-        if setting == "smoothness" and value == 100 then
-            valueLabel.Text ..= " (INSTANT)"
+    UIS.InputChanged:Connect(function(input)
+        if active and input.UserInputType == Enum.UserInputType.MouseMovement then
+            update(input.Position.X)
         end
-    end
+    end)
 
-    local function begin(input)
-        sliderDragging = setting
-        setValue(input.Position.X)
-    end
-
-    bar.InputBegan:Connect(function(input)
+    UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            begin(input)
+            active = false
         end
     end)
-
-    knob.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            begin(input)
-        end
-    end)
-
-    sliders[setting] = setValue
-
-    local ratio = (config[setting] - minValue) / (maxValue - minValue)
-    fill.Size = UDim2.new(ratio, 0, 1, 0)
-    knob.Position = UDim2.new(ratio, 0, 0.5, 0)
-    valueLabel.Text = labelText .. ": " .. config[setting]
 end
 
-UIS.InputChanged:Connect(function(input)
-    if sliderDragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local setting = sliderDragging
-        local holder
+local function makeToggle(name, keyName)
+    local button
 
-        for _, obj in ipairs(scroll:GetChildren()) do
-            if obj:IsA("Frame") then
-                local bar = obj:FindFirstChildWhichIsA("Frame")
-                if bar and bar.AbsolutePosition.X <= input.Position.X
-                    and input.Position.X <= bar.AbsolutePosition.X + bar.AbsoluteSize.X then
-                    -- The registered slider callback handles the value.
-                end
-            end
-        end
-
-        -- Find the active slider and update it from its bar position.
-        for _, obj in ipairs(scroll:GetChildren()) do
-            if obj:IsA("Frame") then
-                local bar = obj:FindFirstChildWhichIsA("Frame")
-                if bar and bar.AbsoluteSize.X > 0 then
-                    local labelObject = obj:FindFirstChildWhichIsA("TextLabel")
-                    if labelObject and labelObject.Text:find(setting, 1, true) then
-                        sliders[setting](input.Position.X)
-                    end
-                end
-            end
-        end
+    local function refresh()
+        button.Text = name .. ": " ..
+            (Settings[keyName] and "ON" or "OFF") ..
+            "   [" .. Settings.Keys[keyName].Name .. "]"
+        button.BackgroundColor3 = Settings[keyName]
+            and Color3.fromRGB(100, 25, 45)
+            or Color3.fromRGB(42, 42, 55)
     end
-end)
 
--- Movement section
-section("MOVEMENT")
-for _, name in ipairs({"speed", "flight", "spin", "noclip"}) do
-    addToggle(name)
-end
-
-addSlider("Walk Speed", "speedValue", 16, 100)
-addSlider("Flight Speed", "flightValue", 20, 100)
-addSlider("Spin Speed", "spinValue", 90, 1080)
-
--- Aim and ESP section
-section("PLAYER AIM ASSIST")
-addToggle("aim")
-addSlider("Aim Smoothness (100 = instant)", "smoothness", 0, 100)
-addSlider("Aim FOV", "fov", 20, 500)
-
-local targetButton = makeButton("TARGET PART: HEAD")
-targetButton.Activated:Connect(function()
-    config.targetPart = config.targetPart == "Head"
-        and "HumanoidRootPart" or "Head"
-    targetButton.Text = "TARGET PART: " .. config.targetPart
-end)
-
-section("PLAYER ESP")
-addToggle("esp")
-
--- Individual keybind editor for every feature
-section("EDIT KEYBINDS")
-
-for _, name in ipairs({"speed", "flight", "spin", "noclip", "aim", "esp"}) do
-    local b = makeButton("CHANGE " .. name:upper() .. " KEY: " .. keys[name].Name)
-
-    b.Activated:Connect(function()
-        waitingForKey = name
-        b.Text = "PRESS A KEY FOR " .. name:upper()
+    button = makeButton(name, function()
+        Settings[keyName] = not Settings[keyName]
+        refresh()
     end)
+
+    local keyButton = makeButton("Change " .. name .. " keybind", function()
+        listeningFor = keyName
+        keyButton.Text = "Press a key..."
+    end)
+
+    refresh()
 end
 
-local menuButton = makeButton("HIDE MENU [RIGHTSHIFT]")
-menuButton.Activated:Connect(function()
-    main.Visible = false
+makeToggle("Aim Assist", "Aim")
+makeToggle("Player ESP", "ESP")
+makeToggle("Speed", "Speed")
+makeToggle("Flight", "Fly")
+makeToggle("Noclip", "Noclip")
+
+makeSlider("Aim Range", 50, 1000, Settings.AimRange, function(v)
+    Settings.AimRange = v
 end)
 
--- Visibility check for authorized targets
-local function canSee(part, model)
-    local camera = workspace.CurrentCamera
-    if not camera or not part then return false end
+makeSlider("Aim Smoothness", 0, 100, Settings.AimSmoothness, function(v)
+    Settings.AimSmoothness = v
+end)
 
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {character}
+makeSlider("Walk Speed", 16, 100, Settings.WalkSpeed, function(v)
+    Settings.WalkSpeed = v
+end)
 
-    local direction = part.Position - camera.CFrame.Position
-    local result = workspace:Raycast(camera.CFrame.Position, direction, params)
+makeSlider("Flight Speed", 10, 150, Settings.FlySpeed, function(v)
+    Settings.FlySpeed = v
+end)
 
-    return result == nil or result.Instance:IsDescendantOf(model)
-end
+makeButton("Hide / Show GUI (RightShift)", function()
+    main.Visible = not main.Visible
+end)
 
--- Target selection: only server-authorized player characters
+-- Target selection: authorized players only
 local function getTarget()
-    local camera = workspace.CurrentCamera
-    if not camera then return nil end
-
-    local bestPart
-    local bestDistance = config.fov
-    local center = camera.ViewportSize / 2
+    local best, bestDistance = nil, Settings.AimRange
 
     for _, other in ipairs(Players:GetPlayers()) do
-        if other ~= player then
+        if other ~= Player and other:GetAttribute("AimAssistAllowed") == true then
             local model = other.Character
+            local targetRoot = model and model:FindFirstChild("HumanoidRootPart")
+            local targetHumanoid = model and model:FindFirstChildOfClass("Humanoid")
 
-            if model and model:GetAttribute("LunyxTarget") == true then
-                local h = model:FindFirstChildOfClass("Humanoid")
-                local part = model:FindFirstChild(config.targetPart)
+            if targetRoot and targetHumanoid and targetHumanoid.Health > 0 then
+                local point, onScreen = Camera:WorldToViewportPoint(targetRoot.Position)
+                if onScreen then
+                    local center = Camera.ViewportSize / 2
+                    local distance = (Vector2.new(point.X, point.Y) - center).Magnitude
 
-                if h and h.Health > 0 and part and canSee(part, model) then
-                    local point, visible =
-                        camera:WorldToViewportPoint(part.Position)
-
-                    if visible then
-                        local distance = (
-                            Vector2.new(point.X, point.Y) - center
-                        ).Magnitude
-
-                        if distance < bestDistance then
-                            bestDistance = distance
-                            bestPart = part
-                        end
+                    if distance < bestDistance then
+                        best = targetRoot
+                        bestDistance = distance
                     end
                 end
             end
         end
     end
 
-    return bestPart
+    return best
 end
 
--- ESP objects
-local function removeESP(other)
-    local data = espObjects[other]
-    if not data then return end
-
-    if data.highlight then data.highlight:Destroy() end
-    if data.billboard then data.billboard:Destroy() end
-    espObjects[other] = nil
-end
-
-local function createESP(other, model)
-    local head = model:FindFirstChild("Head")
-    if not head then return end
-
-    if espObjects[other] and espObjects[other].model == model then
-        return
+-- ESP: visible targets only
+local function clearESP(other)
+    if highlights[other] then
+        highlights[other]:Destroy()
+        highlights[other] = nil
     end
-
-    removeESP(other)
-
-    local highlight = Instance.new("Highlight")
-    highlight.FillColor = Color3.fromRGB(190, 30, 65)
-    highlight.OutlineColor = Color3.new(1, 1, 1)
-    highlight.FillTransparency = 0.75
-    highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-    highlight.Parent = model
-
-    local billboard = Instance.new("BillboardGui")
-    billboard.Size = UDim2.fromOffset(150, 30)
-    billboard.StudsOffset = Vector3.new(0, 2.5, 0)
-    billboard.AlwaysOnTop = false
-    billboard.Adornee = head
-    billboard.Parent = gui
-
-    local text = Instance.new("TextLabel")
-    text.Size = UDim2.fromScale(1, 1)
-    text.BackgroundTransparency = 1
-    text.TextColor3 = Color3.new(1, 1, 1)
-    text.TextStrokeTransparency = 0
-    text.Font = Enum.Font.GothamBold
-    text.TextSize = 13
-    text.Text = other.DisplayName
-    text.Parent = billboard
-
-    espObjects[other] = {
-        model = model,
-        highlight = highlight,
-        billboard = billboard,
-        text = text
-    }
+    if billboards[other] then
+        billboards[other]:Destroy()
+        billboards[other] = nil
+    end
 end
 
--- Input and keybinds
-UIS.InputBegan:Connect(function(input, processed)
-    if waitingForKey and input.UserInputType == Enum.UserInputType.Keyboard then
-        keys[waitingForKey] = input.KeyCode
-        waitingForKey = nil
+local function updateESP()
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other ~= Player and Settings.ESP
+            and other:GetAttribute("AimAssistAllowed") == true then
 
-        for name, b in pairs(buttons) do
-            refreshToggle(name)
+            local model = other.Character
+            local targetRoot = model and model:FindFirstChild("HumanoidRootPart")
+
+            if targetRoot then
+                local params = RaycastParams.new()
+                params.FilterType = Enum.RaycastFilterType.Exclude
+                params.FilterDescendantsInstances = {character}
+
+                local direction = targetRoot.Position - Camera.CFrame.Position
+                local result = workspace:Raycast(
+                    Camera.CFrame.Position, direction, params
+                )
+
+                local visible = not result or result.Instance:IsDescendantOf(model)
+
+                if visible then
+                    if not highlights[other] then
+                        local h = Instance.new("Highlight")
+                        h.FillColor = Color3.fromRGB(220, 30, 65)
+                        h.OutlineColor = Color3.new(1, 1, 1)
+                        h.DepthMode = Enum.HighlightDepthMode.Occluded
+                        h.Parent = model
+                        highlights[other] = h
+                    end
+
+                    if not billboards[other] then
+                        local bb = Instance.new("BillboardGui")
+                        bb.Size = UDim2.fromOffset(150, 28)
+                        bb.StudsOffset = Vector3.new(0, 3, 0)
+                        bb.AlwaysOnTop = false
+                        bb.Adornee = targetRoot
+                        bb.Parent = gui
+
+                        local label = Instance.new("TextLabel")
+                        label.Size = UDim2.fromScale(1, 1)
+                        label.BackgroundTransparency = 1
+                        label.TextColor3 = Color3.new(1, 1, 1)
+                        label.TextStrokeTransparency = 0.2
+                        label.Font = Enum.Font.GothamBold
+                        label.TextSize = 13
+                        label.Text = other.DisplayName
+                        label.Parent = bb
+
+                        billboards[other] = bb
+                    end
+                else
+                    clearESP(other)
+                end
+            else
+                clearESP(other)
+            end
+        else
+            clearESP(other)
         end
-
-        return
     end
+end
 
+Players.PlayerRemoving:Connect(clearESP)
+
+-- Flight controls
+local function stopFlight()
+    flying = false
+    if bodyVelocity then bodyVelocity:Destroy() bodyVelocity = nil end
+    if bodyGyro then bodyGyro:Destroy() bodyGyro = nil end
+end
+
+local function startFlight()
+    getCharacter()
+    if not root or not humanoid then return end
+
+    stopFlight()
+    flying = true
+    humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+    bodyVelocity = Instance.new("BodyVelocity")
+    bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    bodyVelocity.Parent = root
+
+    bodyGyro = Instance.new("BodyGyro")
+    bodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    bodyGyro.P = 1e4
+    bodyGyro.Parent = root
+end
+
+-- Keybinds
+UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
 
-    if input.KeyCode == keys.menu then
+    if listeningFor then
+        if input.UserInputType == Enum.UserInputType.Keyboard then
+            Settings.Keys[listeningFor] = input.KeyCode
+            listeningFor = nil
+        end
+        return
+    end
+
+    if input.KeyCode == Enum.KeyCode.RightShift then
         main.Visible = not main.Visible
         return
     end
 
-    for _, name in ipairs({"speed", "flight", "spin", "noclip", "aim", "esp"}) do
-        if input.KeyCode == keys[name] then
-            toggle(name)
+    for name, key in pairs(Settings.Keys) do
+        if input.KeyCode == key then
+            Settings[name] = not Settings[name]
+            break
         end
     end
 end)
 
 -- Main update
-RunService.RenderStepped:Connect(function(dt)
-    if not character or not humanoid or not root then return end
+RunService.RenderStepped:Connect(function()
+    getCharacter()
 
-    humanoid.WalkSpeed = config.speed and config.speedValue or 16
-
-    if config.spin then
-        root.CFrame *= CFrame.Angles(0, math.rad(config.spinValue * dt), 0)
+    if Settings.Aim then
+        local target = getTarget()
+        if target then
+            local desired = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+            local alpha = 1 - (Settings.AimSmoothness / 100)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+        end
     end
 
-    if config.noclip then
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if collisionCache[part] == nil then
-                    collisionCache[part] = part.CanCollide
-                end
-                part.CanCollide = false
-            end
-        end
-    else
-        for part, oldValue in pairs(collisionCache) do
-            if part and part.Parent then
-                part.CanCollide = oldValue
-            end
-        end
-        collisionCache = {}
+    if humanoid then
+        humanoid.WalkSpeed = Settings.Speed and Settings.WalkSpeed or 16
     end
 
-    if config.flight then
-        if not velocity or not velocity.Parent then
-            velocity = Instance.new("BodyVelocity")
-            velocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-            velocity.Parent = root
+    if Settings.Fly and not flying then
+        startFlight()
+    elseif not Settings.Fly and flying then
+        stopFlight()
+    end
 
-            gyro = Instance.new("BodyGyro")
-            gyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-            gyro.Parent = root
-        end
-
-        local camera = workspace.CurrentCamera
+    if flying and bodyVelocity and bodyGyro then
         local direction = Vector3.zero
 
-        if UIS:IsKeyDown(Enum.KeyCode.W) then direction += camera.CFrame.LookVector end
-        if UIS:IsKeyDown(Enum.KeyCode.S) then direction -= camera.CFrame.LookVector end
-        if UIS:IsKeyDown(Enum.KeyCode.A) then direction -= camera.CFrame.RightVector end
-        if UIS:IsKeyDown(Enum.KeyCode.D) then direction += camera.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.W) then direction += Camera.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then direction -= Camera.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then direction += Camera.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then direction -= Camera.CFrame.RightVector end
         if UIS:IsKeyDown(Enum.KeyCode.Space) then direction += Vector3.yAxis end
         if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then direction -= Vector3.yAxis end
 
-        velocity.Velocity = direction.Magnitude > 0
-            and direction.Unit * config.flightValue or Vector3.zero
-        gyro.CFrame = camera.CFrame
-    else
-        if velocity then velocity:Destroy(); velocity = nil end
-        if gyro then gyro:Destroy(); gyro = nil end
+        bodyVelocity.Velocity = direction.Magnitude > 0
+            and direction.Unit * Settings.FlySpeed or Vector3.zero
+
+        bodyGyro.CFrame = Camera.CFrame
     end
 
-    -- Aim assist: maximum smoothness is instant alignment.
-    if config.aim then
-        local target = getTarget()
-
-        if target then
-            local camera = workspace.CurrentCamera
-            local goal = CFrame.lookAt(camera.CFrame.Position, target.Position)
-
-            if config.smoothness >= 100 then
-                camera.CFrame = goal
-            else
-                local alpha = math.clamp(config.smoothness / 100, 0.02, 0.95)
-                camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+    if character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = not Settings.Noclip
             end
         end
     end
 
-    -- ESP only displays authorized, visible targets.
-    for _, other in ipairs(Players:GetPlayers()) do
-        if other ~= player then
-            local model = other.Character
-            local authorized = model
-                and model:GetAttribute("LunyxTarget") == true
-            local head = model and model:FindFirstChild("Head")
-
-            if config.esp and authorized and head and canSee(head, model) then
-                createESP(other, model)
-                local data = espObjects[other]
-                if data then
-                    data.highlight.Enabled = true
-                    data.billboard.Enabled = true
-                    data.text.Text = other.DisplayName
-                end
-            else
-                local data = espObjects[other]
-                if data then
-                    data.highlight.Enabled = false
-                    data.billboard.Enabled = false
-                end
-            end
-        end
-    end
+    updateESP()
 end)
 
-Players.PlayerRemoving:Connect(removeESP)
-
-print("[LUNYX] Crimson Control V3 loaded.")
+print("Lunyx Control Center V4 loaded.")
