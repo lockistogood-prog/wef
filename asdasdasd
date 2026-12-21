@@ -1,7 +1,8 @@
 
--- LUNYX CRIMSON CONTROL
+-- LUNYX CRIMSON CONTROL V2
 -- Roblox Studio LocalScript
--- StarterPlayer > StarterPlayerScripts
+-- Authorized training NPC aim assist
+-- NPCs must be inside workspace.TrainingTargets
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -18,11 +19,14 @@ local config = {
     flight = false,
     spin = false,
     noclip = false,
+    aim = false,
+
     speedValue = 32,
     flightValue = 45,
     spinValue = 360,
-    smoothness = 0.5,
-    fov = 120
+    smoothness = 50,
+    fov = 120,
+    targetPart = "Head"
 }
 
 local keys = {
@@ -30,25 +34,27 @@ local keys = {
     flight = Enum.KeyCode.F,
     spin = Enum.KeyCode.B,
     noclip = Enum.KeyCode.N,
+    aim = Enum.KeyCode.Q,
     menu = Enum.KeyCode.RightShift
 }
 
 local character, humanoid, root
 local velocity, gyro
-local originalCollision = {}
+local collisionCache = {}
+local waitingForKey
 
-local function getCharacter()
+local function updateCharacter()
     character = player.Character or player.CharacterAdded:Wait()
     humanoid = character:WaitForChild("Humanoid")
     root = character:WaitForChild("HumanoidRootPart")
 end
 
-getCharacter()
+updateCharacter()
 
 player.CharacterAdded:Connect(function()
     task.wait(0.5)
-    getCharacter()
-    originalCollision = {}
+    updateCharacter()
+    collisionCache = {}
 end)
 
 local gui = Instance.new("ScreenGui")
@@ -57,9 +63,9 @@ gui.ResetOnSpawn = false
 gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(340, 440)
-main.Position = UDim2.new(0.5, -170, 0.5, -220)
-main.BackgroundColor3 = Color3.fromRGB(17, 17, 24)
+main.Size = UDim2.fromOffset(360, 570)
+main.Position = UDim2.new(0.5, -180, 0.5, -285)
+main.BackgroundColor3 = Color3.fromRGB(17, 17, 25)
 main.BorderSizePixel = 0
 main.Parent = gui
 
@@ -71,12 +77,12 @@ outline.Thickness = 2
 outline.Parent = main
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 48)
-title.BackgroundColor3 = Color3.fromRGB(125, 20, 45)
-title.Text = "LUNYX | CRIMSON CONTROL"
+title.Size = UDim2.new(1, 0, 0, 45)
+title.BackgroundColor3 = Color3.fromRGB(120, 20, 45)
+title.Text = "LUNYX | CRIMSON CONTROL V2"
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
-title.TextSize = 15
+title.TextSize = 14
 title.Parent = main
 
 Instance.new("UICorner", title).CornerRadius = UDim.new(0, 12)
@@ -111,85 +117,256 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
-local container = Instance.new("Frame")
-container.Position = UDim2.fromOffset(12, 60)
-container.Size = UDim2.new(1, -24, 1, -72)
-container.BackgroundTransparency = 1
-container.Parent = main
+local scroll = Instance.new("ScrollingFrame")
+scroll.Position = UDim2.fromOffset(10, 55)
+scroll.Size = UDim2.new(1, -20, 1, -65)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4
+scroll.CanvasSize = UDim2.fromOffset(0, 850)
+scroll.Parent = main
 
 local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 8)
-layout.Parent = container
+layout.Padding = UDim.new(0, 9)
+layout.Parent = scroll
 
-local function makeButton(label)
+local function button(text)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, 0, 0, 34)
+    b.Size = UDim2.new(1, -8, 0, 34)
     b.BackgroundColor3 = Color3.fromRGB(43, 43, 58)
     b.TextColor3 = Color3.new(1, 1, 1)
-    b.TextSize = 13
     b.Font = Enum.Font.GothamSemibold
-    b.Text = label
-    b.Parent = container
+    b.TextSize = 13
+    b.Text = text
+    b.Parent = scroll
+
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
     return b
 end
 
-local buttons = {}
-
-local function updateButton(name)
-    local value = config[name]
-    local b = buttons[name]
-    b.Text = name:upper() .. " : " .. (value and "ON" or "OFF")
-    b.BackgroundColor3 = value
-        and Color3.fromRGB(140, 25, 50)
-        or Color3.fromRGB(43, 43, 58)
+local function label(text)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -8, 0, 23)
+    l.BackgroundTransparency = 1
+    l.TextColor3 = Color3.new(1, 1, 1)
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 12
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Text = text
+    l.Parent = scroll
+    return l
 end
 
-for _, name in ipairs({"speed", "flight", "spin", "noclip"}) do
-    buttons[name] = makeButton("")
-    updateButton(name)
+local function slider(name, setting, minimum, maximum)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1, -8, 0, 49)
+    holder.BackgroundTransparency = 1
+    holder.Parent = scroll
 
-    buttons[name].Activated:Connect(function()
-        config[name] = not config[name]
-        updateButton(name)
-    end)
-end
+    local text = Instance.new("TextLabel")
+    text.Size = UDim2.new(1, 0, 0, 19)
+    text.BackgroundTransparency = 1
+    text.TextColor3 = Color3.new(1, 1, 1)
+    text.Font = Enum.Font.Gotham
+    text.TextSize = 12
+    text.TextXAlignment = Enum.TextXAlignment.Left
+    text.Parent = holder
 
-local function makeSlider(name, setting, minValue, maxValue)
-    local button = makeButton("")
+    local bar = Instance.new("TextButton")
+    bar.Size = UDim2.new(1, 0, 0, 12)
+    bar.Position = UDim2.fromOffset(0, 27)
+    bar.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
+    bar.Text = ""
+    bar.Parent = holder
 
-    local function refresh()
-        button.Text = name .. ": " .. config[setting] .. "  (click to increase)"
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame")
+    fill.BackgroundColor3 = Color3.fromRGB(190, 30, 65)
+    fill.BorderSizePixel = 0
+    fill.Parent = bar
+
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(16, 16)
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.Parent = bar
+
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local active = false
+
+    local function update(x)
+        local ratio = math.clamp(
+            (x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X,
+            0, 1
+        )
+
+        local value = math.floor(
+            minimum + (maximum - minimum) * ratio + 0.5
+        )
+
+        config[setting] = value
+
+        fill.Size = UDim2.new(ratio, 0, 1, 0)
+        knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+        text.Text = name .. ": " .. value
     end
 
-    button.Activated:Connect(function()
-        config[setting] = config[setting] + 5
-        if config[setting] > maxValue then
-            config[setting] = minValue
+    local function start(input)
+        active = true
+        update(input.Position.X)
+    end
+
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            start(input)
         end
-        refresh()
     end)
 
-    refresh()
+    UIS.InputChanged:Connect(function(input)
+        if active and input.UserInputType == Enum.UserInputType.MouseMovement then
+            update(input.Position.X)
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            active = false
+        end
+    end)
+
+    local ratio = (config[setting] - minimum) / (maximum - minimum)
+    fill.Size = UDim2.new(ratio, 0, 1, 0)
+    knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+    text.Text = name .. ": " .. config[setting]
 end
 
-makeSlider("Walk Speed", "speedValue", 16, 100)
-makeSlider("Flight Speed", "flightValue", 20, 100)
-makeSlider("Spin Speed", "spinValue", 90, 1080)
+local buttons = {}
 
-local keyButton = makeButton("EDIT SPEED KEY")
-local waitingForKey = false
+local function toggle(name)
+    config[name] = not config[name]
+
+    local b = buttons[name]
+    if b then
+        b.Text = name:upper() .. ": " .. (config[name] and "ON" or "OFF")
+        b.BackgroundColor3 = config[name]
+            and Color3.fromRGB(140, 25, 50)
+            or Color3.fromRGB(43, 43, 58)
+    end
+end
+
+label("MOVEMENT")
+
+for _, name in ipairs({"speed", "flight", "spin", "noclip"}) do
+    buttons[name] = button(name:upper() .. ": OFF")
+    buttons[name].Activated:Connect(function()
+        toggle(name)
+    end)
+end
+
+slider("Walk Speed", "speedValue", 16, 100)
+slider("Flight Speed", "flightValue", 20, 100)
+slider("Spin Speed", "spinValue", 90, 1080)
+
+label("TRAINING NPC AIM ASSIST")
+
+buttons.aim = button("AIM ASSIST: OFF")
+buttons.aim.Activated:Connect(function()
+    toggle("aim")
+end)
+
+slider("Aim Smoothness (100 = instant)", "smoothness", 0, 100)
+slider("Aim FOV", "fov", 20, 360)
+
+local targetButton = button("TARGET PART: HEAD")
+targetButton.Activated:Connect(function()
+    if config.targetPart == "Head" then
+        config.targetPart = "HumanoidRootPart"
+    else
+        config.targetPart = "Head"
+    end
+
+    targetButton.Text = "TARGET PART: " .. config.targetPart
+end)
+
+label("KEYBINDS")
+
+local keyButton = button("CHANGE AIM KEY: Q")
 
 keyButton.Activated:Connect(function()
-    waitingForKey = true
+    waitingForKey = "aim"
     keyButton.Text = "PRESS A KEY..."
+end)
+
+local function getNPC()
+    local folder = workspace:FindFirstChild("TrainingTargets")
+    local camera = workspace.CurrentCamera
+
+    if not folder then return nil end
+
+    local bestTarget = nil
+    local bestDistance = config.fov
+
+    for _, model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") then
+            local h = model:FindFirstChildOfClass("Humanoid")
+            local part = model:FindFirstChild(config.targetPart)
+
+            if h and h.Health > 0 and part then
+                local screenPoint, visible =
+                    camera:WorldToViewportPoint(part.Position)
+
+                if visible then
+                    local center = camera.ViewportSize / 2
+                    local distance = (
+                        Vector2.new(screenPoint.X, screenPoint.Y) - center
+                    ).Magnitude
+
+                    if distance < bestDistance then
+                        bestDistance = distance
+                        bestTarget = part
+                    end
+                end
+            end
+        end
+    end
+
+    return bestTarget
+end
+
+local aimConnection
+
+aimConnection = RunService.RenderStepped:Connect(function()
+    if config.aim then
+        local target = getNPC()
+
+        if target then
+            local camera = workspace.CurrentCamera
+            local goal = CFrame.lookAt(
+                camera.CFrame.Position,
+                target.Position
+            )
+
+            if config.smoothness >= 100 then
+                camera.CFrame = goal
+            else
+                local alpha = 1 - math.exp(
+                    -math.max(config.smoothness, 1) * 0.12
+                )
+                camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+            end
+        end
+    end
 end)
 
 UIS.InputBegan:Connect(function(input, processed)
     if waitingForKey and input.UserInputType == Enum.UserInputType.Keyboard then
-        keys.speed = input.KeyCode
-        waitingForKey = false
-        keyButton.Text = "SPEED KEY: " .. input.KeyCode.Name
+        keys[waitingForKey] = input.KeyCode
+        keyButton.Text = "CHANGE AIM KEY: " .. input.KeyCode.Name
+        waitingForKey = nil
         return
     end
 
@@ -201,8 +378,7 @@ UIS.InputBegan:Connect(function(input, processed)
 
     for name, key in pairs(keys) do
         if name ~= "menu" and input.KeyCode == key then
-            config[name] = not config[name]
-            if buttons[name] then updateButton(name) end
+            toggle(name)
         end
     end
 end)
@@ -223,19 +399,19 @@ RunService.RenderStepped:Connect(function(dt)
     if config.noclip then
         for _, part in ipairs(character:GetDescendants()) do
             if part:IsA("BasePart") then
-                if originalCollision[part] == nil then
-                    originalCollision[part] = part.CanCollide
+                if collisionCache[part] == nil then
+                    collisionCache[part] = part.CanCollide
                 end
                 part.CanCollide = false
             end
         end
     else
-        for part, value in pairs(originalCollision) do
+        for part, oldValue in pairs(collisionCache) do
             if part and part.Parent then
-                part.CanCollide = value
+                part.CanCollide = oldValue
             end
         end
-        originalCollision = {}
+        collisionCache = {}
     end
 
     if config.flight then
@@ -282,4 +458,4 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
-print("[LUNYX] Crimson Control loaded!")
+print("[LUNYX] Crimson Control V2 loaded!")
