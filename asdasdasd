@@ -1,7 +1,7 @@
 
--- LUNYX | RAGE GUI
--- Roblox Studio - StarterPlayerScripts
--- All abilities are client-side gameplay features.
+-- LUNYX RAGE GUI
+-- Roblox Studio / StarterPlayer / StarterPlayerScripts
+-- LocalScript
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -12,11 +12,11 @@ local Camera = workspace.CurrentCamera
 
 local Settings = {
     Aim = false,
-    AimSmooth = 8,
+    AimSmooth = 12,
     AimFOV = 180,
 
     Spin = false,
-    SpinSpeed = 15,
+    SpinSpeed = 900,
 
     Flight = false,
     FlightSpeed = 65,
@@ -28,15 +28,66 @@ local Settings = {
 }
 
 local Character, Humanoid, Root
+local OriginalCollisions = {}
+local FlightVelocity, FlightGyro
 
 local function UpdateCharacter(char)
     Character = char
     Humanoid = char:WaitForChild("Humanoid")
     Root = char:WaitForChild("HumanoidRootPart")
+    OriginalCollisions = {}
+
+    if Settings.Speed then
+        Humanoid.WalkSpeed = Settings.WalkSpeed
+    end
 end
 
 UpdateCharacter(Player.Character or Player.CharacterAdded:Wait())
-Player.CharacterAdded:Connect(UpdateCharacter)
+
+local function RestoreCollisions()
+    for part, original in pairs(OriginalCollisions) do
+        if part and part.Parent then
+            part.CanCollide = original
+        end
+    end
+    table.clear(OriginalCollisions)
+end
+
+local function SetNoclip(enabled)
+    Settings.Noclip = enabled
+
+    if not enabled then
+        RestoreCollisions()
+    end
+end
+
+local function StopFlight()
+    if FlightVelocity then
+        FlightVelocity:Destroy()
+        FlightVelocity = nil
+    end
+
+    if FlightGyro then
+        FlightGyro:Destroy()
+        FlightGyro = nil
+    end
+end
+
+local function StartFlight()
+    if not Root then return end
+
+    StopFlight()
+
+    FlightVelocity = Instance.new("BodyVelocity")
+    FlightVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    FlightVelocity.Velocity = Vector3.zero
+    FlightVelocity.Parent = Root
+
+    FlightGyro = Instance.new("BodyGyro")
+    FlightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    FlightGyro.P = 9000
+    FlightGyro.Parent = Root
+end
 
 -- GUI
 
@@ -52,9 +103,7 @@ Main.BackgroundColor3 = Color3.fromRGB(17, 17, 23)
 Main.BorderSizePixel = 0
 Main.Parent = GUI
 
-local Corner = Instance.new("UICorner")
-Corner.CornerRadius = UDim.new(0, 10)
-Corner.Parent = Main
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
 
 local Stroke = Instance.new("UIStroke")
 Stroke.Color = Color3.fromRGB(190, 30, 55)
@@ -64,15 +113,13 @@ Stroke.Parent = Main
 local Header = Instance.new("TextLabel")
 Header.Size = UDim2.new(1, 0, 0, 48)
 Header.BackgroundColor3 = Color3.fromRGB(35, 15, 24)
-Header.Text = "LUNYX  |  RAGE CONTROL"
+Header.Text = "LUNYX | RAGE CONTROL"
 Header.TextColor3 = Color3.fromRGB(255, 65, 90)
 Header.Font = Enum.Font.GothamBold
 Header.TextSize = 17
 Header.Parent = Main
 
-local HeaderCorner = Instance.new("UICorner")
-HeaderCorner.CornerRadius = UDim.new(0, 10)
-HeaderCorner.Parent = Header
+Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 10)
 
 local Scroll = Instance.new("ScrollingFrame")
 Scroll.Position = UDim2.fromOffset(10, 58)
@@ -80,7 +127,6 @@ Scroll.Size = UDim2.new(1, -20, 1, -68)
 Scroll.BackgroundTransparency = 1
 Scroll.BorderSizePixel = 0
 Scroll.ScrollBarThickness = 4
-Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Scroll.Parent = Main
 
@@ -97,12 +143,9 @@ local function MakeButton(name, callback)
     Button.TextSize = 13
     Button.Font = Enum.Font.GothamSemibold
     Button.Text = name
-    Button.AutoButtonColor = true
     Button.Parent = Scroll
 
-    local C = Instance.new("UICorner")
-    C.CornerRadius = UDim.new(0, 6)
-    C.Parent = Button
+    Instance.new("UICorner", Button).CornerRadius = UDim.new(0, 6)
 
     Button.MouseButton1Click:Connect(callback)
 
@@ -115,9 +158,7 @@ local function MakeSlider(name, min, max, default, callback)
     Container.BackgroundColor3 = Color3.fromRGB(29, 29, 38)
     Container.Parent = Scroll
 
-    local C = Instance.new("UICorner")
-    C.CornerRadius = UDim.new(0, 6)
-    C.Parent = Container
+    Instance.new("UICorner", Container).CornerRadius = UDim.new(0, 6)
 
     local Label = Instance.new("TextLabel")
     Label.Size = UDim2.new(1, -12, 0, 25)
@@ -142,6 +183,8 @@ local function MakeSlider(name, min, max, default, callback)
     Fill.BorderSizePixel = 0
     Fill.Parent = Track
 
+    local dragging = false
+
     local function SetValue(value)
         value = math.clamp(value, min, max)
         value = math.floor(value * 10 + 0.5) / 10
@@ -152,8 +195,6 @@ local function MakeSlider(name, min, max, default, callback)
 
         callback(value)
     end
-
-    local dragging = false
 
     local function Update(input)
         local alpha = math.clamp(
@@ -166,9 +207,7 @@ local function MakeSlider(name, min, max, default, callback)
 
     Track.MouseButton1Down:Connect(function()
         dragging = true
-        Update({
-            Position = UIS:GetMouseLocation()
-        })
+        Update({Position = UIS:GetMouseLocation()})
     end)
 
     UIS.InputChanged:Connect(function(input)
@@ -211,21 +250,17 @@ local function Toggle(name, key, callback)
 end
 
 -- AIM ASSIST
-
-Toggle("AIM ASSIST", "Aim")
-
-MakeSlider("Aim Smoothness", 1, 30, 8, function(v)
-    Settings.AimSmooth = v
-end)
-
-MakeSlider("Aim FOV", 20, 500, 180, function(v)
-    Settings.AimFOV = v
-end)
+-- Targets other replicated players in the same server.
+-- Camera assistance only; weapon integration is separate.
 
 local function GetTarget()
     local closest = nil
-    local distance = Settings.AimFOV
+    local shortestDistance = Settings.AimFOV
     local center = Camera.ViewportSize / 2
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {Character}
 
     for _, target in ipairs(Players:GetPlayers()) do
         if target ~= Player and target.Character then
@@ -241,13 +276,25 @@ local function GetTarget()
                     Camera:WorldToViewportPoint(part.Position)
 
                 if visible and screen.Z > 0 then
-                    local dist = (
+                    local distance = (
                         Vector2.new(screen.X, screen.Y) - center
                     ).Magnitude
 
-                    if dist < distance then
-                        distance = dist
-                        closest = part
+                    if distance < shortestDistance then
+                        local direction =
+                            part.Position - Camera.CFrame.Position
+
+                        local result = workspace:Raycast(
+                            Camera.CFrame.Position,
+                            direction,
+                            params
+                        )
+
+                        if result and result.Instance:IsDescendantOf(char)
+                            or not result then
+                            shortestDistance = distance
+                            closest = part
+                        end
                     end
                 end
             end
@@ -257,46 +304,25 @@ local function GetTarget()
     return closest
 end
 
+Toggle("AIM ASSIST", "Aim")
+
+MakeSlider("Aim Smoothness", 1, 30, 12, function(v)
+    Settings.AimSmooth = v
+end)
+
+MakeSlider("Aim FOV", 20, 500, 180, function(v)
+    Settings.AimFOV = v
+end)
+
 -- SPINBOT
 
 Toggle("SPINBOT", "Spin")
 
-MakeSlider("Spin Speed", 1, 50, 15, function(v)
+MakeSlider("Spin Speed", 1, 3600, 900, function(v)
     Settings.SpinSpeed = v
 end)
 
 -- FLIGHT
-
-local FlightVelocity
-local FlightGyro
-
-local function StopFlight()
-    if FlightVelocity then
-        FlightVelocity:Destroy()
-        FlightVelocity = nil
-    end
-
-    if FlightGyro then
-        FlightGyro:Destroy()
-        FlightGyro = nil
-    end
-end
-
-local function StartFlight()
-    if not Root then return end
-
-    StopFlight()
-
-    FlightVelocity = Instance.new("BodyVelocity")
-    FlightVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-    FlightVelocity.Velocity = Vector3.zero
-    FlightVelocity.Parent = Root
-
-    FlightGyro = Instance.new("BodyGyro")
-    FlightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-    FlightGyro.P = 9000
-    FlightGyro.Parent = Root
-end
 
 Toggle("FLIGHT", "Flight", function(enabled)
     if enabled then
@@ -328,20 +354,21 @@ end)
 
 -- NOCLIP
 
-Toggle("NOCLIP", "Noclip")
+Toggle("NOCLIP", "Noclip", function(enabled)
+    SetNoclip(enabled)
+end)
 
--- MAIN UPDATE LOOP
+-- MAIN UPDATE
 
 RunService.RenderStepped:Connect(function(dt)
     if not Character or not Humanoid or not Root then
         return
     end
 
-    -- Aim assist
     if Settings.Aim then
         local target = GetTarget()
 
-        if target then
+        if target and target.Parent then
             local desired = CFrame.lookAt(
                 Camera.CFrame.Position,
                 target.Position
@@ -352,16 +379,14 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- Spinbot
     if Settings.Spin then
         Root.CFrame = Root.CFrame * CFrame.Angles(
             0,
-            math.rad(Settings.SpinSpeed * 10) * dt,
+            math.rad(Settings.SpinSpeed) * dt,
             0
         )
     end
 
-    -- Flight movement
     if Settings.Flight and FlightVelocity and FlightGyro then
         local move = Vector3.zero
 
@@ -397,32 +422,35 @@ RunService.RenderStepped:Connect(function(dt)
         FlightGyro.CFrame = Camera.CFrame
     end
 
-    -- Noclip
     if Settings.Noclip then
         for _, part in ipairs(Character:GetDescendants()) do
             if part:IsA("BasePart") then
+                if OriginalCollisions[part] == nil then
+                    OriginalCollisions[part] = part.CanCollide
+                end
+
                 part.CanCollide = false
             end
         end
     end
 end)
 
--- RESET ON RESPAWN
+-- RESPAWN
 
 Player.CharacterAdded:Connect(function(char)
     StopFlight()
+    RestoreCollisions()
 
     Settings.Flight = false
     Settings.Noclip = false
     Settings.Speed = false
     Settings.Spin = false
-
-    task.wait(0.2)
+    Settings.Aim = false
 
     UpdateCharacter(char)
 end)
 
--- DRAGGABLE GUI
+-- DRAGGABLE WINDOW
 
 local dragging = false
 local dragStart, startPosition
@@ -454,7 +482,7 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
--- GUI OPEN/CLOSE: RIGHT SHIFT
+-- RIGHT SHIFT TOGGLE
 
 UIS.InputBegan:Connect(function(input, processed)
     if not processed and input.KeyCode == Enum.KeyCode.RightShift then
@@ -462,4 +490,4 @@ UIS.InputBegan:Connect(function(input, processed)
     end
 end)
 
-print("[LUNYX] Rage GUI loaded successfully.")
+print("[LUNYX] RAGE GUI initialized.")
